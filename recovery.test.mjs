@@ -35,12 +35,24 @@ function step(step_index, name, parameters, output) {
   emit('step_update', { step_index, state: 'DONE', step_type: 'tool', tool_name: name,
     tool_info: { name, parameters, output } });
 }
-function spill(index, tool, bytes) {
+function spill(index, tool, bytes, id='10:1') {
   const dir = join(HOME, '.gemini', 'antigravity-cli', 'brain', conversation_id,
     '.system_generated', 'steps', String(index));
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const path = join(dir, 'output.txt');
+  const path = join(dir, VIEW_MODE.startsWith('media') && tool==='get_screenshot' ? 'media_0.png' : 'output.txt');
   writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 });
+  if(VIEW_MODE.startsWith('media')){
+    const uri=pathToFileURL(path).href;
+    const messages={
+      '10:1':'Remote preview: https://example.invalid/preview\n[Image]('+uri+')',
+      '10:2':'[Resource offloaded to '+uri+']',
+      '10:3':JSON.stringify({image:uri,localCopy:uri}),
+      '10:4':'Image: '+uri+', 3x3'
+    };
+    const output=tool==='get_screenshot'?messages[id]:undefined;
+    step(index,'call_mcp_tool',{ServerName:'figma',ToolName:tool,Arguments:{fileKey:'ExampleKey',nodeId:id}},output);
+    return;
+  }
   const message = "The tool's output was truncated due to being too long.\n" +
     'You can find the full output in a file at ' + pathToFileURL(path).href + '.';
   const fileKey = VIEW_MODE === 'wrong-file' ? 'OtherExample' : 'ExampleKey';
@@ -49,7 +61,34 @@ function spill(index, tool, bytes) {
 
 emit('init', { cwd });
 let response;
-if (readdirSync(cwd).includes('10-1.png')) {
+if(VIEW_MODE.startsWith('media')){
+  const ids=['10:1','10:2','10:3','10:4'];
+  const visual=OPERATION==='review';
+  if(readdirSync(cwd).includes('10-1.png')){
+    const views=[];
+    assert.deepEqual(readdirSync(cwd).sort(),['10-1.png','10-3.png']);
+    for(const [i,id] of ['10:1','10:3'].entries()){
+      const Path=join(cwd,id.replace(':','-')+'.png');
+      assert.equal(readFileSync(Path).toString('base64'),PNG);
+      if(VIEW_MODE!=='media-no-view')step(i+1,'read_file',{Path},'Showing binary file of type image/png');
+      views.push({nodeId:id,evidence:VIEW_EVIDENCE});
+    }
+    response={views};
+  }else{
+    const prefix='Created At: 2026-01-01T12:00:00Z\nCompleted At: 2026-01-01T12:00:02Z\n\n';
+    const layers=Array.from({length:130},(_,i)=>'<text id="20:'+i+'" name="untrusted-note" width="10" height="20" x="0" y="'+(i*20)+'" />').join('\n');
+    const tree='<frame id="10:1"><frame id="10:2"/><frame id="10:3">'+layers+'</frame><frame id="10:4"/></frame>';
+    assert.ok(tree.length>10240);
+    for(const [i,id] of ids.entries()){
+      spill(2*i+1,'get_metadata',prefix+(i===0?tree:'<frame id="'+id+'"/>'),id);
+      if(visual)spill(2*i+2,'get_screenshot',Buffer.from(PNG,'base64'),id);
+    }
+    response={outcome:'completed',reason:'size_limit',tools:visual?['get_metadata','get_screenshot']:['get_metadata'],
+      evidence:'Root offloaded. Only two sections were visually checked.',figmaUrl:FILE_URL+'?node-id=10-1',
+      metadata:'summary',pixels:visual?'sections':'none',sectionIds:ids.slice(1),checkedSections:visual?['10:2','10:4']:ids.slice(1),
+      attemptedSections:ids.slice(1)};
+  }
+}else if (readdirSync(cwd).includes('10-1.png')) {
   assert.deepEqual(readdirSync(cwd), ['10-1.png']);
   const Path = join(cwd, '10-1.png');
   assert.equal(readFileSync(Path).toString('base64'), PNG);
@@ -122,8 +161,8 @@ async function fixture(t, viewMode) {
     if (!args.includeImages) assert.equal(images.length, 0);
     return { job: JSON.parse(text.text), images };
   }
-  async function run(name) {
-    const { job: { jobId } } = await call(name, { file: 'test', nodeId });
+  async function run(name,sections) {
+    const { job: { jobId } } = await call(name, { file: 'test', nodeId, sections });
     assert.ok(jobId);
     const deadline = Date.now() + 12_000;
     while (Date.now() < deadline) {
@@ -185,5 +224,40 @@ test('a valid transcript and target ID cannot authorize recovery from another fi
   assert.notEqual(job.result.report?.pixels, 'full');
   assert.deepEqual(runs.map(run => run.files), [[]]);
   assert.deepEqual((await call('stat', { jobId: job.jobId, includeImages: true })).images, []);
+  checkCleanup();
+});
+
+test('four lazy metadata steps and four offloaded screenshots recover separately on the same frame',async t=>{
+  const {run,call,runs,checkCleanup}=await fixture(t,'media');
+  const sections=['10:2','10:3','10:4'];
+  const peek=await run('peek',sections);
+  assert.equal(peek.status,'reported_completed',JSON.stringify(peek.result?.recoveryDetails));
+  assert.deepEqual(peek.result.recovery,{matched:4,files:1,metadata:1,images:0,viewed:0,rejected:0});
+  assert.equal(peek.result.report.metadata,'complete');
+  assert.equal(peek.result.report.nodeCount,134);
+  const review=await run('review',sections);
+  assert.equal(review.status,'reported_completed',JSON.stringify(review.result?.recoveryDetails));
+  assert.deepEqual(review.result.recovery,{matched:8,files:3,metadata:1,images:2,viewed:2,rejected:0});
+  assert.equal(review.result.report.metadata,'complete');
+  assert.equal(review.result.report.pixels,'full');
+  assert.deepEqual(review.result.report.checkedSections,sections);
+  assert.equal(review.result.recoveryDetails.filter(x=>x.source==='media'&&x.reason==='decoded').length,2);
+  assert.equal(review.result.recoveryDetails.filter(x=>x.source==='viewer'&&x.reason==='viewed').length,2);
+  assert.deepEqual(review.result.imageNodes,[nodeId]);
+  assert.equal((await call('stat',{jobId:review.jobId,includeImages:true})).images.length,1);
+  assert.equal(runs.length,3);
+  checkCleanup();
+});
+
+test('missing viewer evidence retains two inline sections without claiming the root or missing section',async t=>{
+  const {run,runs,checkCleanup}=await fixture(t,'media-no-view');
+  const review=await run('review',['10:2','10:3','10:4']);
+  assert.equal(review.status,'partial');
+  assert.equal(review.result.report.pixels,'sections');
+  assert.equal(review.result.report.metadata,'complete');
+  assert.deepEqual(review.result.report.checkedSections,['10:2','10:4']);
+  assert.deepEqual(review.result.recovery,{matched:8,files:3,metadata:1,images:2,viewed:0,rejected:0});
+  assert.deepEqual(review.result.recoveryDetails.filter(d=>d.reason==='no_call').map(d=>d.nodeId),['10:1','10:3']);
+  assert.equal(runs.length,2);
   checkCleanup();
 });

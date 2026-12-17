@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
-const VERSION = '0.4.1';
+const VERSION = '0.4.4';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 import { toolList, validate, isWrite } from './actions.mjs';
 import { resolveFile, listFiles } from './files.mjs';
@@ -84,11 +84,11 @@ export function runAgy(prompt, config, operation, signal, context = {}) {
         return finish({ ok: false, message: 'A CLI tool permission was not granted. Review the specific Antigravity permission; do not bypass all permissions.', outcomeUnknown: isWrite(operation) });
       }
       if (code !== 0) return finish({ ok: false, message: 'Antigravity exited with code ' + String(code) + '. Inspect locally without sharing authentication details.', outcomeUnknown: isWrite(operation) });
-      if(events && context.viewFiles)return finish(parseViews(out,config,events.seen));
+      if(events && context.viewFiles)return finish(parseViews(out,config,events.seen,context.viewFiles,events.viewTrace));
       const result=parseReport(out,config,operation,context.args);
       if(events && result.report && !signal?.aborted &&
         !result.reasons?.some(x=>['permission','missing_tool'].includes(x))){
-        try { context.collect(events.collect()); }
+        try { context.collect(events.collect(result)); }
         catch { return finish({ok:false,message:'Could not validate CLI output.',outcomeUnknown:false}); }
       }
       finish(result);

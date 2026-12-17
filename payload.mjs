@@ -17,6 +17,25 @@ const TYPES = new Set([...CONTAINERS, 'VECTOR', 'RECTANGLE', 'ROUNDED_RECTANGLE'
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 function check(ok) { if (!ok) throw Error(); }
 
+// Tool timestamps are formatting, never proof of origin or file freshness.
+// Strip exactly one pair, anchored before the payload and within a short prefix.
+const timestamp = String.raw`\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)`;
+const toolHeader = new RegExp('^Created At: (' + timestamp + ')\\r?\\nCompleted At: (' + timestamp + ')\\r?\\n');
+function withoutHeader(text) {
+  if (!text.startsWith('Created At:')) return text;
+  const match = toolHeader.exec(text.slice(0, 128));
+  check(match && Number.isFinite(Date.parse(match[1])) && Number.isFinite(Date.parse(match[2])));
+  return text.slice(match[0].length).trimStart();
+}
+
+// Some clients flatten Figma's post-metadata reminder onto its own line.
+// Only recognize the short reminder after a fully closed XML document.
+function metadataFooter(tail) {
+  if (tail.length > 384 || !/^[ \t]*\r?\n/.test(tail)) return false;
+  const note = tail.trim().replace(/\s+/g, ' ');
+  return /^IMPORTANT: After you call this tool, you MUST call get_design_context if (?:trying|you intend) to implement the design, since this tool only returns metadata\.(?: If you do not call get_design_context, the agent will (?:not be able|be unable) to implement the design\.)?$/.test(note);
+}
+
 // Reject deep nesting, duplicate keys (including escaped spellings) and excessive
 // token counts before JSON.parse can construct a very large object graph.
 function json(text) {
@@ -200,6 +219,7 @@ function xml(text) {
   }
   while (i < text.length) {
     const start = text.indexOf('<', i);
+    if (start < 0 && root && !stack.length && metadataFooter(text.slice(i))) break;
     check(start >= 0 && (!text.slice(i, start).trim() || stack.at(-1)?.node.type === 'TEXT'));
     i = start;
     const closing = match(close);
@@ -242,6 +262,11 @@ function extract(value, nodeId, depth = 0) {
   const data = unwrap(value, nodeId);
   if (Array.isArray(data)) {
     check(data.length && data.length <= 64);
+    for (const item of data) {
+      check(!item?.isError && !item?.error && !item?.truncated && !item?.isTruncated && !item?.hasMore);
+      if (item?.type === 'text' && typeof item.text === 'string' && !/^[<{\[]/.test(item.text.trimStart()))
+        check(!/\b(?:truncated|omitted|offloaded|size_limit)\b/i.test(item.text));
+    }
     const parts = data.filter(item => item?.type === 'text' && typeof item.text === 'string' &&
       /^[<{\[]/.test(item.text.trimStart()));
     check(parts.length === 1);
@@ -323,7 +348,7 @@ export function parsePayload(bytes, tool, nodeId) {
     check(['get_screenshot', 'get_metadata', 'get_design_context'].includes(tool));
     const input = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
     if (tool === 'get_screenshot' && input[0] === 0x89) return { png: pngBytes(input) };
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(input).trim();
+    const text = withoutHeader(new TextDecoder('utf-8', { fatal: true }).decode(input).trim());
     if (tool === 'get_screenshot') {
       // A CLI may flatten a single MCP image into its base64 text. Require
       // the entire payload to be that one PNG, never a fragment or a URL.

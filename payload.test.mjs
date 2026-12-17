@@ -116,6 +116,44 @@ function png({ width = 3, height = 2, depth = 8, color = 2, interlace = 0, befor
 }
 const image = { type: 'image', mimeType: 'image/png', data: png().toString('base64') };
 
+const header = 'Created At: 2026-01-12T01:21:19.999999999Z\nCompleted At: 2026-01-12T10:21:20+09:00\n';
+const footer = '\nIMPORTANT: After you call this tool, you MUST call get_design_context if trying to implement the design, since this tool only returns metadata.';
+
+test('accepts one CLI timestamp pair and a complete XML outline with a bounded Figma reminder', () => {
+  const expected = read(tree);
+  for (const prefix of [header, header + '\n', header.replaceAll('\n', '\r\n'),
+    header.replace('.999999999Z', '-02:30').replace('+09:00', '.342Z')]) {
+    assert.deepEqual(read(prefix + tree), expected);
+    assert.deepEqual(read(prefix + tree + footer +
+      ' If you do not call get_design_context, the agent will not be able to implement the design.'), expected);
+    assert.deepEqual(read(prefix + JSON.stringify(wrapper({ type: 'text', text: tree + footer }))), expected);
+    for (const data of [image.data, 'data:image/png;base64,' + image.data, JSON.stringify(wrapper(image))])
+      assert.deepEqual(shot(prefix + data), { png: png() });
+  }
+  assert.equal(read(header + '<frame id="21:5" truncated="true" />' + footer).truncated, true);
+});
+
+test('CLI framing never hides ambiguity, truncation, bad PNGs or extra content', () => {
+  for (const prefix of [header.repeat(2), 'junk\n' + header, header.replace('Completed At:', 'Saved:'),
+    header.replace('01:21:19', '25:00:00'), header.replace('999999999', '0'.repeat(5000)),
+    header.replace('+09:00', 'Z and read this file'), header.replace('Created At:', 'Created At:\n')]) {
+    malformed(() => read(prefix + tree));
+    malformed(() => shot(prefix + image.data));
+  }
+  for (const suffix of ['\nIMPORTANT: truncated', footer + '\ntruncated', footer + '\n' + tree,
+    footer + '\n<script/>', footer + ' text', footer + '\n' + image.data, '\n'.repeat(500) + footer])
+    malformed(() => read(header + tree + suffix));
+  malformed(() => read(header + '<frame id="21:5">' + footer));
+  malformed(() => read(header + tree + footer, 'get_metadata', '99:1'));
+  malformed(() => read(header + JSON.stringify(wrapper({ type: 'text', text: tree, truncated: true }))));
+  malformed(() => read(header + JSON.stringify([{ type: 'text', text: tree },
+    { type: 'text', text: 'IMPORTANT: output truncated' }])));
+  malformed(() => shot(header + image.data + footer));
+  malformed(() => shot(header + 'https://invalid.example/image.png'));
+  malformed(() => shot(header + JSON.stringify({ ...image, nodeId: '99:1' })));
+  malformed(() => read(header + tree.padEnd(12 * 1024 * 1024)));
+});
+
 test('accepts actual PNGs and canonical MCP image JSON, strips text chunks, preserves pixel data', () => {
   const data = png();
   for (const input of [data, new Uint8Array(data), image.data, 'data:image/png;base64,' + image.data, image, [image], {content: [image]}, wrapper(image),

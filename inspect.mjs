@@ -1,5 +1,6 @@
 import {join} from 'node:path';
-import {writeFileSync,mkdtempSync} from 'node:fs';
+import {proofCopy} from './viewer.mjs';
+import {writeFileSync,mkdtempSync,rmSync,realpathSync} from 'node:fs';
 import {makePrompt,viewPrompt,parseReport} from './execution.mjs';
 
 const MAX_JOB_BYTES = 8*1024*1024, MAX_TOTAL_BYTES = MAX_JOB_BYTES*4;
@@ -38,6 +39,35 @@ export function imageCache(clock=Date.now) {
   return {put,get,clear(){for(const id of entries.keys())drop(id);}};
 }
 
+// Only the throwaway viewer copy can contain a proof strip. The registered
+// Figma file and the bytes held by imageCache are never changed.
+export async function reviewImages({staged,runner,cfg,op,signal,cwd,args}){
+  const dir=realpathSync.native(mkdtempSync(join(cwd,'view-')));
+  try{
+    const viewFiles=[], codes=new Set();
+    for(const [id,png] of staged){
+      if(!/^\d{1,18}:\d{1,18}$/.test(id))throw Error('Invalid review target.');
+      const filename=id.replace(':','-')+'.png';
+      const path=join(dir,filename);
+      let copy=proofCopy(png);
+      // Do not allow two nodes in one call to share verification digits.
+      for(let i=0;copy && codes.has(copy.code) && i<3;i++)copy=proofCopy(png);
+      if(copy && codes.has(copy.code))throw Error('Duplicate review receipt.');
+      if(copy)codes.add(copy.code);
+      writeFileSync(path,copy?.png||png,{flag:'wx',mode:0o400});
+      viewFiles.push({nodeId:id,filename,path,code:copy?.code});
+    }
+    signal.throwIfAborted();
+    const view=await runner(viewPrompt(viewFiles,args),cfg,op,signal,{cwd:dir,args,viewFiles});
+    if(view?.diagnostics)return view;
+    const reason=/permission/i.test(view?.message||'')?'denied':
+      /timed out/i.test(view?.message||'')?'viewer_timeout':'view_failed';
+    return {ok:false,views:[],diagnostics:Object.fromEntries(viewFiles.map(f=>[f.nodeId,reason]))};
+  }finally{
+    rmSync(dir,{recursive:true,force:true,maxRetries:2});
+  }
+}
+
 export function inspector({runner,media}) {
   // Hints are numeric IDs only. They are scoped to the registered file and
   // returned root, and never replace the fresh, authoritative read.
@@ -54,7 +84,7 @@ export function inspector({runner,media}) {
 
   async function inspect({job,args,cfg,signal,cwd,checkTarget}) {
     const key=cfg.fileUrl, name=job.operation, nodeId=args.nodeId;
-    const warnings=[];
+    const warnings=[],details=[];
     const hint=hints.get(rootKey(key,nodeId));
     const prior=hint?.until>Date.now()?hint.ids:[];
     const sections=args.sections || (name!=='handoff'&&prior.length?prior:undefined);
@@ -75,6 +105,7 @@ export function inspector({runner,media}) {
       check();
       if(!recovered || !res.report || res.reasons?.some(r=>['permission','missing_tool'].includes(r)))return res;
       collected=true;
+      if(recovered.details)details.push(...recovered.details);
       for(const k of Object.keys(stats))stats[k]+=recovered.stats[k]||0;
       if(!recovered.snapshots.length)return res;
       const r=res.report;
@@ -122,15 +153,8 @@ export function inspector({runner,media}) {
         if(staged.has(nodeId))r.pixels='none';
         if(staged.has(a.compareId))r.referencePixels='none';
         for(const id of staged.keys())checked.delete(id);
-        const dir=mkdtempSync(join(cwd,'view-'));
-        const viewFiles=[];
-        for(const [id,png] of staged){
-          const filename=id.replace(':','-')+'.png';
-          writeFileSync(join(dir,filename),png,{flag:'wx',mode:0o400});
-          viewFiles.push({nodeId:id,filename});
-        }
         check();
-        const view=await runner(viewPrompt(viewFiles,a),cfg,op,signal,{cwd:dir,args:a,viewFiles});
+        const view=await reviewImages({staged,runner,cfg,op,signal,cwd,args:a});
         check();
         for(const {nodeId:id,evidence} of view.views||[]){
           if(!staged.has(id))continue;
@@ -140,7 +164,11 @@ export function inspector({runner,media}) {
           else checked.add(id);
           observations.push(id+' '+evidence);
         }
-        if(!view.ok)warnings.push('IMAGE_VIEW_UNVERIFIED');
+        for(const id of staged.keys()){
+          const viewed=view.views?.some(v=>v.nodeId===id);
+          details.push({nodeId:id,tool:'viewer',source:'viewer',reason:view.diagnostics[id]||'no_view'});
+          if(!viewed)warnings.push('IMAGE_VIEW_UNVERIFIED');
+        }
       }
       r.figmaUrl=expectedLink;
       r.tools=[...tools];
@@ -206,6 +234,7 @@ export function inspector({runner,media}) {
       }
     }
     if(collected)result.recovery=stats;
+    if(details.length)result.recoveryDetails=details.slice(0,96);
     if(images.size){
       const list=[nodeId,args.compareId].filter(id=>images.has(id)).map(id=>({id,png:images.get(id)}));
       if(media.put(job.jobId,key,list))result.imageNodes=list.map(image=>image.id);

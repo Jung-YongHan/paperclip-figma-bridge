@@ -9,8 +9,8 @@ const MAX_BYTES = 12 * 1024 * 1024;
 const types = new Set(['xml', 'json', 'txt', 'png', 'bin', 'tmp', 'dat', 'base64',
   'b64', 'text', 'data', 'out', 'blob', 'raw', 'jsonl']);
 
-function check(value) {
-  if (!value) throw Error();
+function check(value, reason='unsafe') {
+  if (!value) throw Object.assign(Error(),{reason});
 }
 
 function absolute(path) {
@@ -26,10 +26,10 @@ function validateName(name, file) {
 }
 
 function same(a, b) {
-  check(a.dev === b.dev && a.ino === b.ino && a.uid === b.uid && a.mode === b.mode);
+  check(a.dev === b.dev && a.ino === b.ino && a.uid === b.uid && a.mode === b.mode, 'changed');
   if (a.isFile()) {
     check(a.nlink === b.nlink && a.size === b.size && a.ctimeNs === b.ctimeNs &&
-      a.birthtimeNs === b.birthtimeNs && a.mtimeNs === b.mtimeNs);
+      a.birthtimeNs === b.birthtimeNs && a.mtimeNs === b.mtimeNs, 'changed');
   }
 }
 
@@ -58,10 +58,11 @@ function read({ path, roots, startedAt, maxBytes = MAX_BYTES }, handles) {
     check(file ? entry.isFile() : entry.isDirectory());
     if (i >= rootIndex) check(entry.uid === uid && !(entry.mode & 0o022n));
     if (file) {
-      check(entry.nlink === 1n && entry.size > 0n && entry.size <= BigInt(maxBytes));
+      check(entry.nlink === 1n && entry.size > 0n);
+      check(entry.size <= BigInt(maxBytes), 'too_large');
       // Compare nanoseconds to avoid accepting a file a whole millisecond older.
       const floor = (BigInt(startedAt) - 1n) * 1_000_000n;
-      check(entry.birthtimeNs > floor && entry.mtimeNs > floor);
+      check(entry.birthtimeNs > floor && entry.mtimeNs > floor, 'stale');
     }
     const fd = fs.openSync(name, file ? flags : flags | C.O_DIRECTORY);
     handles.push({ fd, current, entry });
@@ -92,8 +93,10 @@ export function readSpill(options) {
   const handles = [];
   try {
     return read(options, handles);
-  } catch {
-    throw Error('Unavailable local response.');
+  } catch (e) {
+    const reason = ['unsafe','changed','too_large','stale'].includes(e?.reason) ? e.reason :
+      e?.code==='ENOENT' ? 'missing' : ['EACCES','EPERM'].includes(e?.code) ? 'denied' : 'unreadable';
+    throw Object.assign(Error('Unavailable local response.'), {reason});
   } finally {
     for (const { fd } of handles.reverse()) {
       try { fs.closeSync(fd); } catch {}

@@ -6,7 +6,7 @@ Give a Paperclip agent access to Figma Design through an Antigravity CLI (`agy`)
 
 This independent, local MCP server is useful when Paperclip's isolated runtime cannot see the Figma connection in your usual CLI profile. The bridge runs as your local user. Paperclip receives a separate bridge token. Google and Figma sign-in stay with the CLI.
 
-**Version 0.4.1** starts in read-only mode. It runs two independent jobs by default and queues conflicting requests to the same file.
+**Version 0.4.4** starts in read-only mode. It runs two independent jobs by default and queues conflicting requests to the same file.
 
 ## Quick start
 
@@ -114,6 +114,26 @@ If the full result is unavailable, inspect known child sections. A `partial` res
 No separate Figma token is needed. The bridge uses `stream-json` to bind a saved response to its conversation and exact `.system_generated/steps/<index>/` directory. Recognized server names are `figma`, `figma-desktop`, `figma-mcp` and `figma-remote`. For a custom name, set `figmaServerName` in `local.config.json` to your trusted server name and restart the bridge.
 
 In `--inspect` output, `recovery` shows matching calls (`matched`), files read (`files`), decoded structures and PNGs (`metadata` and `images`), confirmed native image views with observations (`viewed`) and rejected inputs (`rejected`). Inline results can succeed with zero files. Recovered structures retain IDs, hierarchy, types and bounds. They omit names and free text. A separate read-only viewer may inspect validated PNG copies in a private job directory. Cleanup removes those copies and leaves the CLI's own data untouched.
+
+Run `node verify.mjs --inspect-brief test 12:34 12:35 12:36` with your actual alias and IDs for a compact diagnostic. This performs the same reads as `--inspect`. Use one command per check. The short output excludes job IDs, file keys, paths and design text.
+
+If the separate metadata check already passed, run `node verify.mjs --review-brief test 12:34 12:35 12:36` instead. It submits one read-only `review` job and skips the separate `peek` job. The review still checks its own metadata. Check for `reported_completed`, `pixels=full` and, when requesting sections, `missing=[]`.
+
+- The bridge checks the expected directory for this invocation independently of the notice wording. A repeated path, Markdown link or JSON wrapper may identify the same PNG. It never downloads preview URLs. Conflicting files, other conversations or steps, and permission denials block the read.
+- `step_media` identifies a known filename without a full path. For a missing size-limited screenshot with no pointer, `step_result` may identify a PNG envelope in the same step’s `output.txt` if `media_0.png` is absent. The viewer checks the root and missing sections while retaining sections already reviewed inline.
+- `step_text` and `step_png` refer to the exact step's `output.txt` and `media_0.png` when a size-limited response omits the pointer. The bridge matches the conversation, tool step, file and node before trying these names. It never searches sibling directories or transcripts.
+- `media` identifies a PNG from an explicit media notice. `inline` identifies structured data in the tool event. `decoded` means the bridge parsed the data. `viewed` requires both a native image view and an observation.
+- `missing` indicates an absent file, `denied` a permission refusal, `invalid_payload` unsupported or corrupt content, and `no_view` missing visual evidence. Keep your existing permission settings and avoid sharing raw responses.
+
+### Check the image viewer
+
+From the installed directory, run `node viewer-check.mjs` to test the viewer on a generated 390 × 844 image. It runs the configured Antigravity model and may consume quota. It does not submit a Figma job. `Viewer check · viewed` confirms the test image passed. A real review is still needed to verify the design.
+
+The viewer receives absolute paths for this job’s temporary copies. For supported PNGs, six random digits appear in a separate strip below the design on each copy. The bridge checks that the native read completed for the matching path, the digits match, and the response includes a visual observation. The expected digits do not appear in the prompt or file names. The strip is absent from Figma and cached images. For small or unsupported PNGs without a strip, a recognized positive native image event and observation are required.
+
+- `no_call` means the expected read was absent. `path_mismatch` indicates a different path. `other_tool` means a tool outside the approved viewer set was invoked.
+- `denied` or `tool_error` indicates a failed read. Review only the specific permission or error.
+- `proof_missing`, `proof_mismatch` and `no_observation` indicate missing digits, incorrect digits and insufficient visual evidence, respectively. An unverified image can leave the review partial.
 
 In an image-capable MCP client, substitute the review job ID and call `stat` with `{"jobId":"00000000-0000-0000-0000-000000000000","includeImages":true}` to retrieve available PNGs. The terminal checks print text only. The cache holds up to 8 MiB per job for up to five minutes and may evict images earlier. Treat the images as private.
 

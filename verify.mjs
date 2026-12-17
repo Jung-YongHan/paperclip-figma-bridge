@@ -4,8 +4,8 @@ import { toolList, validate } from './actions.mjs';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 
-export const VERSION = '0.4.1';
-const usage = 'node verify.mjs [--read [NODE_ID] | --parallel-read NODE_A NODE_B | --inspect FILE NODE_ID [SECTION_ID ...] | --test-write]';
+export const VERSION = '0.4.4';
+const usage = 'node verify.mjs [--read [NODE_ID] | --parallel-read NODE_A NODE_B | --inspect FILE NODE_ID [SECTION_ID ...] | --inspect-brief FILE NODE_ID [SECTION_ID ...] | --review-brief FILE NODE_ID [SECTION_ID ...] | --test-write]';
 const nodePattern = /^\d{1,18}:\d{1,18}$/;
 export class Stop extends Error {}
 // Report evidence is free-form text. Do not print links, credentials or terminal controls.
@@ -31,6 +31,44 @@ function recoveryCounts(recovery) {
     .filter(key => Number.isSafeInteger(recovery?.[key]) && recovery[key] >= 0)
     .map(key => key+'='+recovery[key]);
   return counts.length ? 'recovery '+counts.join(' ') : '';
+}
+
+// Brief mode is suitable for sharing with a maintainer. Only emit fixed
+// vocabulary, counters, and numeric IDs already in the user's request.
+const detailTools = new Set(['get_metadata','get_design_context','get_screenshot','viewer']);
+const detailSources = new Set(['notice','media','step_text','step_png','step_media','step_result','inline','viewer','unknown']);
+const detailReasons = new Set(['decoded','truncated','marker_mismatch','unsupported_media','unsupported_layout',
+  'step_mismatch','session_mismatch','missing','denied','unsafe','stale','too_large','changed','unreadable',
+  'invalid_payload','limit','viewed','no_view','no_observation','view_failed','url_only',
+  'no_media','ambiguous_media','unsupported_name','untrusted_path','unsafe_marker','unexpected_format',
+  'foreign_step','foreign_session','mixed_markers','not_png','empty_step','non_image','outside_step',
+  'no_call','path_mismatch','tool_error','proof_missing','proof_mismatch','output_unrecognized',
+  'viewer_timeout','unsupported_tool','bad_response','invalid_trace','unsafe_view','no_pixels',
+  'output_empty','invalid_path','other_tool']);
+
+function briefDiagnostics(name, {status, result}, {nodeId, sections=[]}, log) {
+  const report = result?.report;
+  const state = ['reported_completed','partial','failed','cancelled','outcome_unknown'].includes(status) ? status : 'unknown';
+  const metadata = ['none','summary','complete'].includes(report?.metadata) ? report.metadata : 'unknown';
+  const pixels = ['none','sections','full'].includes(report?.pixels) ? report.pixels : 'unknown';
+  const checked = Array.isArray(report?.checkedSections) ? report.checkedSections : [];
+  const missing = sections.filter(id=>!checked.includes(id));
+  const fields = [name, state, 'metadata='+metadata];
+  if (name === 'review') fields.push('pixels='+pixels);
+  if (sections.length) fields.push('missing=['+missing.join(', ')+']');
+  const counts = recoveryCounts(result?.recovery);
+  if (counts) fields.push(counts);
+  log(fields.join(' · '));
+  if (!Array.isArray(result?.recoveryDetails)) return;
+  const groups = new Map();
+  for (const item of result.recoveryDetails) {
+    if (!(item?.nodeId===nodeId || sections.includes(item?.nodeId)) ||
+        !detailTools.has(item.tool) || !detailSources.has(item.source) || !detailReasons.has(item.reason)) continue;
+    const key = [item.tool, item.source, item.reason].join(' · ');
+    if (!groups.has(key)) groups.set(key, new Set());
+    groups.get(key).add(item.nodeId);
+  }
+  for (const [key, ids] of groups) log('  '+key+' · ['+[...ids].join(', ')+']');
 }
 
 function diagnostics(name, {status, result}, log) {
@@ -71,15 +109,17 @@ export function transport(config) {
 }
 export async function verifyCli(rpc, argv, options = {}) {
   const [mode, first, second, ...sections] = argv;
-  if (mode === '--inspect') return verify(rpc, mode, {...options, file:first, readNode:second, sections});
+  if (['--inspect','--inspect-brief','--review-brief'].includes(mode)) return verify(rpc, mode, {...options, file:first, readNode:second, sections});
   check(!sections.length, usage);
   return verify(rpc, mode, {...options, readNode:first, secondNode:second});
 }
 
 export async function verify(rpc,mode='',{log=console.log,sleep=wait,readNode,secondNode,file,sections=[]}={}){
-  check(['','--read','--parallel-read','--inspect','--test-write'].includes(mode),usage);
+  check(['','--read','--parallel-read','--inspect','--inspect-brief','--review-brief','--test-write'].includes(mode),usage);
+  const reviewOnly = mode === '--review-brief';
+  const brief = reviewOnly || mode === '--inspect-brief';
   let target;
-  if (mode === '--inspect') {
+  if (mode === '--inspect' || brief) {
     check(typeof file === 'string' && Array.isArray(sections) && secondNode === undefined, usage);
     target = {file, nodeId:readNode, ...(sections.length ? {sections} : {})};
     try { validate('review', target, false); }
@@ -93,7 +133,7 @@ export async function verify(rpc,mode='',{log=console.log,sleep=wait,readNode,se
   async function call(name,args={}){
     const r=await rpc('tools/call',{name,arguments:args});
     const data=JSON.parse(r.content[0].text);
-    if (r.isError && typeof data.error === 'string') log(name + ' · ' + diagnostic(data.error));
+    if (!brief && r.isError && typeof data.error === 'string') log(name + ' · ' + diagnostic(data.error));
     check(!r.isError,name+' failed. Check existing jobs and access permissions.');
     return data;
   }
@@ -101,7 +141,7 @@ export async function verify(rpc,mode='',{log=console.log,sleep=wait,readNode,se
     const start=started || await call(name,args);
     const jobId=start.jobId;
     check(/^[a-f0-9-]{36}$/.test(jobId),'Invalid job ID');
-    log(name+' · '+jobId);
+    if (!brief) log(name+' · '+jobId);
     for(let i=0;i<1400;i++){
       await sleep(5000);
       const r=await call('stat',{jobId});
@@ -110,7 +150,8 @@ export async function verify(rpc,mode='',{log=console.log,sleep=wait,readNode,se
       const complete = r.status === 'reported_completed' && r.result?.ok === true &&
         r.result.partial !== true && r.result.report?.outcome === 'completed' &&
         (name !== 'review' || r.result.report.pixels === 'full');
-      if (!complete || target) diagnostics(name, r, log);
+      if (brief) briefDiagnostics(name, r, target, log);
+      else if (!complete || target) diagnostics(name, r, log);
       // Inspect both kinds of evidence, even when metadata could only be partially read.
       if (target) {
         if (!complete) return null;
@@ -136,20 +177,20 @@ export async function verify(rpc,mode='',{log=console.log,sleep=wait,readNode,se
   check(test&&test.writable===info.draftMode,'Check the test file settings.');
   const assets=await call('assets');
   check(Array.isArray(assets.assets),'Invalid asset list');
-  log('Bridge '+info.version+' · tools '+list.length+' · draftMode '+info.draftMode+' · maxConcurrent '+info.maxConcurrent+' · maxQueued '+info.maxQueued+' · files '+files.length+' · assets '+assets.assets.length);
+  if (!brief) log('Bridge '+info.version+' · tools '+list.length+' · draftMode '+info.draftMode+' · maxConcurrent '+info.maxConcurrent+' · maxQueued '+info.maxQueued+' · files '+files.length+' · assets '+assets.assets.length);
   if (!mode || target) {
     const jobs = await call('jobs');
     check(Number.isSafeInteger(jobs.activeJobs) && jobs.activeJobs >= 0 &&
       Number.isSafeInteger(jobs.queuedJobs) && jobs.queuedJobs >= 0 &&
       jobs.total === jobs.activeJobs + jobs.queuedJobs && Array.isArray(jobs.items), 'Invalid jobs snapshot.');
-    log('activeJobs ' + jobs.activeJobs + ' · queuedJobs ' + jobs.queuedJobs);
+    if (!brief) log('activeJobs ' + jobs.activeJobs + ' · queuedJobs ' + jobs.queuedJobs);
     if (!mode) return;
     check(files.some(f => f.alias === file), 'Unregistered file alias. Check node probe.mjs --call files.');
-    log('Inspect · ' + file + ' · ' + readNode);
-    const metadata = await job('peek', target);
+    log(brief ? (reviewOnly ? 'Review ' : 'Inspect ')+VERSION+' · target='+readNode : 'Inspect · '+file+' · '+readNode);
+    const metadata = reviewOnly || await job('peek', target);
     const review = await job('review', target);
-    check(metadata && review, 'Inspection incomplete. Check the reported evidence and job IDs.');
-    log('Inspection reported completed · ' + file + ' · ' + readNode);
+    check(metadata && review, brief ? 'Inspection incomplete.' : 'Inspection incomplete. Check the reported evidence and job IDs.');
+    if (!brief) log('Inspection reported completed · ' + file + ' · ' + readNode);
     return;
   }
   check(!info.running,'Wait until existing jobs have finished.');

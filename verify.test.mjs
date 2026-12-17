@@ -87,12 +87,12 @@ test('parallel read accepts two scoped jobs, samples overlap, and checks both re
   const calls = [];
   const ids = new Map();
   const rpc = async (method, params) => {
-    if (method === 'initialize') return {serverInfo:{name:'paperclip-figma-bridge',version:'0.4.1'}};
+    if (method === 'initialize') return {serverInfo:{name:'paperclip-figma-bridge',version:'0.4.4'}};
     if (method === 'tools/list') return {tools:(await import('./actions.mjs')).toolList(false)};
     const {name, arguments:args} = params;
     calls.push(name);
     let out;
-    if (name === 'ping') out = {version:'0.4.1',draftMode:false,running:!!ids.size,activeJobs:ids.size,queuedJobs:0,maxConcurrent:2};
+    if (name === 'ping') out = {version:'0.4.4',draftMode:false,running:!!ids.size,activeJobs:ids.size,queuedJobs:0,maxConcurrent:2};
     if (name === 'files') out = {files:[{alias:'test',default:true,writable:false}]};
     if (name === 'assets') out = {assets:[]};
     if (name === 'peek') {
@@ -228,4 +228,108 @@ test('inspect prints only valid recovery counts on completed and partial reads',
   assert.match(lines[0], /^peek · reported_completed .*recovery matched=3 files=2 metadata=2 images=0 viewed=0 rejected=1/);
   assert.match(lines[1], /^review · partial .*recovery matched=1 files=1 images=1 ·/);
   assert.doesNotMatch(lines.join(' '), /hidden|viewed=-1|rejected=0\.5|Inspection reported completed/);
+});
+
+test('brief inspection shares only fixed diagnostic fields and requested node IDs', async t => {
+  const {rpc, events} = await setup(t, {extraFile:true});
+  const logs = [];
+  const observed = async (method, params) => {
+    const reply = await rpc(method, params);
+    if (params?.name !== 'stat') return reply;
+    const job = JSON.parse(reply.content[0].text);
+    if (!job.result) return reply;
+    job.result.message='private message';
+    job.result.report.evidence='private evidence https://example.com/secret';
+    job.result.report.metadata='complete';
+    job.result.recovery={matched:2,files:1,rejected:1,images:'unknown',viewed:-1,private:1};
+    job.result.report.checkedSections=['4:3','4:5'];
+    if (job.operation === 'peek') {
+      job.result.recoveryDetails = [
+        {nodeId:'4:2',tool:'get_metadata',source:'step_text',reason:'decoded'},
+        {nodeId:'4:3',tool:'get_metadata',source:'step_text',reason:'decoded'},
+        {nodeId:'4:5',tool:'get_metadata',source:'step_text',reason:'decoded'}
+      ];
+    } else {
+      job.status='partial';
+      job.result.report.pixels='sections';
+      job.result.report.checkedSections=['4:3'];
+      const valid = {nodeId:'4:5',tool:'get_screenshot',source:'media',reason:'step_mismatch'};
+      job.result.recoveryDetails = [valid, null, {...valid,nodeId:'5:2'}, {...valid,source:'/tmp/secret'},
+        {...valid,reason:'unexpected'}, {...valid,tool:'other'}, {...valid,nodeId:job.jobId}];
+    }
+    return {content:[{text:JSON.stringify(job)}]};
+  };
+  await assert.rejects(verifyCli(observed, ['--inspect-brief','fixture','4:2','4:3','4:5'], {
+    log:line=>logs.push(line), sleep:async()=>{}
+  }), /incomplete/);
+  const target = {file:'fixture', nodeId:'4:2', sections:['4:3','4:5']};
+  assert.deepEqual(events,[['peek',target],['review',target]]);
+  assert.deepEqual(logs, [
+    'Inspect 0.4.4 · target=4:2',
+    'peek · reported_completed · metadata=complete · missing=[] · recovery matched=2 files=1 rejected=1',
+    '  get_metadata · step_text · decoded · [4:2, 4:3, 4:5]',
+    'review · partial · metadata=complete · pixels=sections · missing=[4:5] · recovery matched=2 files=1 rejected=1',
+    '  get_screenshot · media · step_mismatch · [4:5]'
+  ]);
+});
+
+test('brief inspection accepts a root alone, validates scope, and hides provider errors', async t=>{
+  const {rpc, events, logs, run} = await setup(t);
+  await assert.rejects(run('--inspect-brief','test','4:2','4:2'));
+  assert.deepEqual(events,[]);
+  await run('--inspect-brief','test','4:2');
+  assert.deepEqual(events.map(([op])=>op),['peek','review']);
+  assert.equal(logs.length,3);
+  assert.match(logs.at(-1), /pixels=full/);
+  const failing = async (method, params) => params?.name==='peek'
+    ? {isError:true,content:[{text:JSON.stringify({error:'private error message'})}]}
+    : rpc(method, params);
+  await assert.rejects(verifyCli(failing,['--inspect-brief','test','4:2'],{log:line=>logs.push(line)}));
+  assert.doesNotMatch(logs.join(' '), /private|mock|missing=|[a-f0-9-]{36}/);
+});
+
+test('brief review only submits review once for a valid target', async t=>{
+  const {events,logs,run}=await setup(t,{extraFile:true,drafts:false});
+  for(const args of [[],['fixture'],['missing','4:2'],['fixture','4:2','4:2'],['fixture','4:2','4:3','4:3']])
+    await assert.rejects(run('--review-brief',...args));
+  assert.deepEqual(events,[]);
+  await run('--review-brief','fixture','4:2');
+  assert.deepEqual(events,[['review',{file:'fixture',nodeId:'4:2'}]]);
+  assert.deepEqual(logs,['Review 0.4.4 · target=4:2', 'review · reported_completed · metadata=unknown · pixels=full']);
+});
+
+test('brief review shows only allowed media and result diagnostics on partial coverage',async t=>{
+  const {rpc,events}=await setup(t,{extraFile:true});
+  const logs=[];
+  const observed=async (method,params)=>{
+    const reply=await rpc(method,params);
+    if (params?.name!=='stat') return reply;
+    const job=JSON.parse(reply.content[0].text);
+    if (!job.result) return reply;
+    job.status='partial';
+    job.result={ok:false,partial:true,message:'private message',report:{
+      pixels:'sections',metadata:'summary',checkedSections:['4:3'],evidence:'private evidence'},
+      recovery:{matched:4,files:1,images:0,viewed:0,rejected:2},
+      recoveryDetails:[
+        {nodeId:'4:2',tool:'get_screenshot',source:'step_media',reason:'no_media'},
+        {nodeId:'4:5',tool:'get_screenshot',source:'step_result',reason:'not_png'},
+        {nodeId:'4:2',tool:'get_screenshot',source:'step_media',reason:job.jobId},
+        {nodeId:'4:3',tool:'get_screenshot',source:'/tmp/private',reason:'ambiguous_media'},
+        {nodeId:'4:2',tool:'viewer',source:'viewer',reason:'proof_missing'},
+        {nodeId:'4:5',tool:'viewer',source:'viewer',reason:'path_mismatch'},
+        {nodeId:'4:2',tool:'viewer',source:'viewer',reason:'secret 790416'}]};
+    return {content:[{text:JSON.stringify(job)}]};
+  };
+  await assert.rejects(verifyCli(observed,['--review-brief','fixture','4:2','4:3','4:5'],{
+    log:line=>logs.push(line),sleep:async()=>{}
+  }),/incomplete/);
+  assert.deepEqual(events,[['review',{file:'fixture',nodeId:'4:2',sections:['4:3','4:5']}]]);
+  assert.deepEqual(logs,[
+    'Review 0.4.4 · target=4:2',
+    'review · partial · metadata=summary · pixels=sections · missing=[4:5] · recovery matched=4 files=1 images=0 viewed=0 rejected=2',
+    '  get_screenshot · step_media · no_media · [4:2]',
+    '  get_screenshot · step_result · not_png · [4:5]',
+    '  viewer · viewer · proof_missing · [4:2]',
+    '  viewer · viewer · path_mismatch · [4:5]'
+  ]);
 });
