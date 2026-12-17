@@ -121,7 +121,7 @@ Each bridge process defaults to **2 active jobs and 16 waiting jobs**. Each acti
 | `--concurrency` | `maxConcurrent` | Positive integer |
 | `--queue-size` | `maxQueued` | Non-negative integer. Zero rejects work that cannot start immediately, including file conflicts. |
 
-Use decimal integers within JavaScript’s safe integer range. To persist these settings, add the numeric fields to your existing private config and keep all other fields intact. Command-line flags override the corresponding saved values for one run. Wait for all jobs to finish, restart the server, and run `node probe.mjs` from another terminal to check the effective limits.
+New installations include both fields in `local.config.json`. To change the defaults, edit these numbers or add them to an older configuration. Keep the token and other settings intact. Use decimal integers within JavaScript’s safe integer range. Command-line flags override the corresponding saved values for one run. Wait for all jobs to finish, restart the server, and run `node probe.mjs` from another terminal to check the effective limits.
 
 ```sh
 node server.mjs --drafts --concurrency 2 --queue-size 16
@@ -148,7 +148,7 @@ node probe.mjs --call stat '{"jobId":"00000000-0000-0000-0000-000000000000"}'
 - `failed` or `cancelled` means the request did not complete successfully. Inspect any related changes before resubmitting.
 - `outcome_unknown` means a write may have partially or fully landed. The bridge cancels queued writes to that file. New submissions can still be accepted. Pause edits and reconcile the actual file before sending anything else.
 
-Jobs exist in memory. Restarting the server loses queued work and status history. A client timeout or a missing job record gives no assurance that a write was skipped. **Never retry a write automatically.** Wait for prerequisite results before scheduling dependent jobs. File ordering only covers this bridge process, so coordinate manual edits and other clients separately.
+The bridge keeps up to 64 finished jobs for up to 30 minutes by default. If the combined active and waiting limits exceed 64, the history capacity grows to match their sum. Restarting the server loses queued work and status history. A client timeout or a missing job record gives no assurance that a write was skipped. **Never retry a write automatically.** Wait for prerequisite results before scheduling dependent jobs. File ordering only covers this bridge process, so coordinate manual edits and other clients separately.
 
 ## Tool reference
 

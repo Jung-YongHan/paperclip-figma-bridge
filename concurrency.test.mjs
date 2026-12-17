@@ -212,6 +212,19 @@ test('an uncertain write cancels pending edits only for its own file', async t =
   await counts(0, 0);
 });
 
+test('bulk cancellation keeps the uncertain write and every cancelled job queryable', async t => {
+  const { call, calls, counts, stat } = await bridge(t, { maxConcurrent: 1, maxQueued: 64 });
+  const first = await call('draft', screen);
+  const pending = [];
+  for (let i = 0; i < 64; i++) pending.push(await call('wire', screen));
+  await counts(1, 64);
+  calls[0].reject(new Error('Lost write response'));
+  await counts(0, 0);
+  assert.equal(calls.length, 1);
+  assert.equal((await stat(first)).status, 'outcome_unknown');
+  for (const job of pending) assert.equal((await stat(job)).status, 'cancelled');
+});
+
 test('evicting completed history never removes an active write or its pending reader', async t => {
   const { call, calls, counts, stat, add } = await bridge(t);
   add('other', 'FileTwo2', false);

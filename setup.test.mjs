@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'bridge-setup-'));
   t.after(() => rmSync(root, { force: true, recursive: true }));
-  for (const file of ['setup.mjs', 'files.mjs'])
+  for (const file of ['setup.mjs', 'files.mjs', 'queue.mjs'])
     copyFileSync(new URL('./' + file, import.meta.url), join(root, file));
   const path = join(root, 'local.config.json');
   const run = (env = {}, args = [], input = 'https://figma.com/design/Sample123/Name?node-id=1-2&t=sensitive') =>
@@ -25,6 +25,8 @@ test('setup writes only a canonical URL and does not rotate or print secrets on 
   assert.equal(result.status, 0, result.stderr);
   const config = read();
   assert.equal(config.port, 8849);
+  assert.equal(config.maxConcurrent, 2);
+  assert.equal(config.maxQueued, 16);
   assert.equal(config.model, null);
   assert.equal(config.fileUrl, 'https://www.figma.com/design/Sample123/Bridge-Design');
   assert.match(config.token, /^[a-f0-9]{64}$/);

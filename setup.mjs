@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { canonicalUrl } from './files.mjs';
+import { queueLimits } from './queue.mjs';
 
 const configFile = new URL('./local.config.json', import.meta.url);
 
@@ -41,7 +42,10 @@ async function setup() {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
     const fileUrl = canonicalUrl((await rl.question('Dedicated test Figma Design file URL: ')).trim());
-    const config = { version: 1, port: Number(port), token: randomBytes(32).toString('hex'), fileUrl, agyPath, model };
+    const config = {
+      version: 1, port: Number(port), token: randomBytes(32).toString('hex'),
+      fileUrl, agyPath, model, ...queueLimits()
+    };
     writeFileSync(configFile, JSON.stringify(config, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
     console.log('Created local.config.json. Keep the token private. To copy it on macOS, run node setup.mjs token | pbcopy');
   } finally {

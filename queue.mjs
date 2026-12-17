@@ -3,7 +3,7 @@
 // progress even if the queue head is waiting on a long-running file operation.
 import { randomUUID } from 'node:crypto';
 
-const HISTORY_LIMIT = 64;
+const MIN_HISTORY_LIMIT = 64;
 const HISTORY_TTL_MS = 30 * 60_000;
 const conflicts = (a, b) => a.key === b.key && (a.write || b.write);
 
@@ -17,6 +17,9 @@ export function queueLimits({ maxConcurrent = 2, maxQueued = 16 } = {}) {
 
 export function createQueue({ execute, log, ...options }) {
   const { maxConcurrent, maxQueued } = queueLimits(options);
+  // A single uncertain write can cancel every waiting edit. Retain the
+  // triggering result as well as the statuses for the entire batch.
+  const historyLimit = Math.max(MIN_HISTORY_LIMIT, maxConcurrent + maxQueued);
   const active = new Set();
   const waiting = [];
   const history = new Map();
@@ -25,7 +28,9 @@ export function createQueue({ execute, log, ...options }) {
   function gc() {
     const cutoff = Date.now() - HISTORY_TTL_MS;
     for (const [id, job] of history) {
-      if (job.finishedAt < cutoff || history.size > HISTORY_LIMIT) history.delete(id);
+      // Map entries are inserted in completion order.
+      if (job.finishedAt >= cutoff && history.size <= historyLimit) break;
+      history.delete(id);
     }
   }
 
