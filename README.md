@@ -175,3 +175,7 @@ node --test test.mjs "*.test.mjs"
 ```
 
 The suite uses temporary files and simulated provider responses. Run the live checks above separately to verify your own connection.
+
+## License
+
+[MIT](LICENSE)
