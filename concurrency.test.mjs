@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import { createExecutor } from './server.mjs';
+import { createExecutor, serverOptions } from './server.mjs';
 import { canonicalUrl, changeFile } from './files.mjs';
 
 const fixtureUrl = key => canonicalUrl('https://www.figma.com/design/' + key + '/Example');
@@ -74,6 +74,7 @@ async function bridge(t, options = {}) {
   const counts = async (active, queued) => {
     const ping = await call('ping');
     assert.equal(ping.maxConcurrent, options.maxConcurrent ?? 2);
+    assert.equal(ping.maxQueued, options.maxQueued ?? 16);
     assert.equal(ping.activeJobs, active);
     assert.equal(ping.queuedJobs, queued);
     assert.equal(ping.running, active + queued > 0);
@@ -247,4 +248,49 @@ test('default pending limit is 16 and shutdown cancels queued work without dispa
   for (const job of queue) assert.equal((await stat(job)).status, 'cancelled');
   assert.equal(calls.length, 2);
   assert.ok(calls.every(c => !existsSync(c.cwd)));
+});
+
+test('explicit flags override individual saved values and preserve draft opt-in', () => {
+  const saved = { maxConcurrent: 8, maxQueued: 64 };
+  assert.deepEqual(serverOptions([]), { drafts: false, maxConcurrent: 2, maxQueued: 16 });
+  assert.deepEqual(serverOptions([], saved), { drafts: false, ...saved });
+  assert.deepEqual(serverOptions(['--queue-size=0'], saved), { drafts: false, maxConcurrent: 8, maxQueued: 0 });
+  assert.deepEqual(serverOptions(['--drafts','--concurrency','12','--queue-size','80'], saved),
+    { drafts: true, maxConcurrent: 12, maxQueued: 80 });
+});
+
+test('invalid limits do not silently start a server', () => {
+  for (const flag of ['--concurrency','--queue-size']) {
+    for (const v of ['-1','1.1','3e3','0xff','','Infinity','9007199254740992',' '])
+      assert.throws(() => serverOptions([flag+'='+v]));
+    assert.throws(() => serverOptions([flag]));
+    assert.throws(() => serverOptions([flag,'1',flag,'2']));
+  }
+  assert.throws(() => serverOptions(['--concurrency=0']));
+  for (const bad of [{maxConcurrent:0},{maxQueued:-1},{maxQueued:null},{maxConcurrent:'2'}])
+    assert.throws(() => serverOptions([],bad));
+});
+
+test('larger limits are enforced through MCP and a free slot drains the queue', async t => {
+  const { call, calls, counts, stat } = await bridge(t, serverOptions(['--drafts','--concurrency=12','--queue-size=64']));
+  for (let i = 0; i < 12; i++) assert.equal((await call('peek')).status, 'running');
+  const waiting = [];
+  for (let i = 0; i < 64; i++) waiting.push(await call('peek'));
+  await counts(12,64);
+  assert.equal((await stat(waiting.at(-1))).queuePosition,64);
+  await call('peek',{},true);
+  await calls[0].finish();
+  await counts(12,63);
+  assert.equal((await stat(waiting[0])).status,'running');
+});
+
+test('zero waiting capacity rejects conflicts but admits unrelated work immediately', async t => {
+  const { call, counts, add } = await bridge(t, { maxQueued: 0 });
+  add('other','AnotherFile');
+  await call('draft',screen);
+  await call('peek',{},true);
+  await call('wire',screen,true);
+  assert.equal((await call('peek',{file:'other'})).status,'running');
+  await call('who',{},true);
+  await counts(2,0);
 });

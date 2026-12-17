@@ -79,12 +79,12 @@ test('parallel read accepts two scoped jobs, samples overlap, and checks both re
   const calls = [];
   const ids = new Map();
   const rpc = async (method, params) => {
-    if (method === 'initialize') return {serverInfo:{name:'paperclip-figma-bridge',version:'0.3.0'}};
+    if (method === 'initialize') return {serverInfo:{name:'paperclip-figma-bridge',version:'0.3.1'}};
     if (method === 'tools/list') return {tools:(await import('./actions.mjs')).toolList(false)};
     const {name, arguments:args} = params;
     calls.push(name);
     let out;
-    if (name === 'ping') out = {version:'0.3.0',draftMode:false,running:!!ids.size,activeJobs:ids.size,queuedJobs:0,maxConcurrent:2};
+    if (name === 'ping') out = {version:'0.3.1',draftMode:false,running:!!ids.size,activeJobs:ids.size,queuedJobs:0,maxConcurrent:2};
     if (name === 'files') out = {files:[{alias:'test',default:true,writable:false}]};
     if (name === 'assets') out = {assets:[]};
     if (name === 'peek') {

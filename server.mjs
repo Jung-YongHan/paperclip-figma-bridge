@@ -6,14 +6,14 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
-const VERSION = '0.3.0';
+const VERSION = '0.3.1';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 import { toolList, validate, isWrite } from './actions.mjs';
 import { resolveFile, listFiles } from './files.mjs';
 import { listAssets, stageAsset, assetDigest } from './assets.mjs';
 import { makePrompt, parseReport } from './execution.mjs';
 export { makePrompt };
-import { createQueue } from './queue.mjs';
+import { createQueue, queueLimits } from './queue.mjs';
 import { parseArgs } from 'node:util';
 const isObj = o => o !== null && typeof o === 'object' && !Array.isArray(o);
 function configOK(c) {
@@ -75,7 +75,7 @@ export function runAgy(prompt, config, operation, signal, context = {}) {
 
 export function createExecutor(config, {
   drafts = false, runner = runAgy, root = ROOT, log = msg => console.log(msg),
-  maxConcurrent = 2, maxQueued = 16
+  maxConcurrent = config.maxConcurrent, maxQueued = config.maxQueued
 } = {}) {
   configOK(config);
   const ok = obj => ({ content: [{ type: 'text', text: JSON.stringify(obj) }] });
@@ -171,6 +171,25 @@ export function createExecutor(config, {
   return server;
 }
 
+export function serverOptions(args, config = {}) {
+  const { values } = parseArgs({ args, options: {
+    drafts: { type: 'boolean', default: false },
+    concurrency: { type: 'string', multiple: true },
+    'queue-size': { type: 'string', multiple: true }
+  } });
+  function numberOption(flag, fallback) {
+    const entries = values[flag];
+    if (entries === undefined) return fallback;
+    if (entries.length !== 1 || !/^[0-9]+$/.test(entries[0]))
+      throw Error('Specify --' + flag + ' once with a decimal integer.');
+    return Number(entries[0]);
+  }
+  return { drafts: values.drafts, ...queueLimits({
+    maxConcurrent: numberOption('concurrency', config.maxConcurrent),
+    maxQueued: numberOption('queue-size', config.maxQueued)
+  }) };
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const configPath = join(ROOT, 'local.config.json');
   if (!existsSync(configPath)) { console.error('Run node setup.mjs first.'); process.exit(1); }
@@ -182,12 +201,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   catch { console.error('Invalid local.config.json.'); process.exit(1); }
   if (!existsSync(config.agyPath)) { console.error('Configured Antigravity executable not found.'); process.exit(1); }
   mkdirSync(join(ROOT, 'work'), { recursive: true, mode: 0o700 });
-  const { values } = parseArgs({ options: {
-    drafts: { type: 'boolean', default: false },
-    concurrency: { type: 'string', default: '2' }
-  } });
-  const drafts = values.drafts;
-  const server = createExecutor(config, { drafts, maxConcurrent: Number(values.concurrency) });
+  let options;
+  try { options = serverOptions(process.argv.slice(2), config); }
+  catch (error) { console.error(error.message); process.exit(1); }
+  const { drafts } = options;
+  const server = createExecutor(config, options);
   server.listen(config.port, '127.0.0.1', () => console.log('Listening on http://127.0.0.1:' + config.port + '/mcp | drafts: ' + (drafts ? 'ENABLED (registered draft targets only)' : 'OFF')));
   let stopping = false;
   for (const s of ['SIGINT', 'SIGTERM']) process.on(s, async () => {

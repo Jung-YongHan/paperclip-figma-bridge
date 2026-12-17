@@ -23,7 +23,7 @@ async function call(name, args = {}) {
   return d;
 }
 try {
-  const info = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'local-probe', version: '0.3.0' } });
+  const info = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'local-probe', version: '0.3.1' } });
   console.log('MCP:', info.serverInfo);
   console.log('Tools:', (await rpc('tools/list')).tools.map(t => t.name).join(', '));
   console.log('Ping:', await call('ping'));

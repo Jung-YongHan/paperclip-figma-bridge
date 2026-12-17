@@ -52,9 +52,9 @@ export async function verify(rpc,mode='',{log=console.log,sleep=wait,readNode,se
     }
     throw new Stop(name+' timed out. Check stat and inspect the file first.');
   }
-  const init=await rpc('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'bridge-local-check',version:'0.3.0'}});
+  const init=await rpc('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'bridge-local-check',version:'0.3.1'}});
   const info=await call('ping');
-  check(init.serverInfo?.name==='paperclip-figma-bridge'&&info.version==='0.3.0'&&init.serverInfo.version===info.version,'Expected bridge version 0.3.0.');
+  check(init.serverInfo?.name==='paperclip-figma-bridge'&&info.version==='0.3.1'&&init.serverInfo.version===info.version,'Expected bridge version 0.3.1.');
   const list=(await rpc('tools/list')).tools.map(t=>t.name);
   const expected=toolList(info.draftMode);
   check(list.length===expected.length&&expected.every(t=>list.includes(t.name)),'Unexpected tools');
@@ -63,7 +63,7 @@ export async function verify(rpc,mode='',{log=console.log,sleep=wait,readNode,se
   check(test&&test.writable===info.draftMode,'Check the test file settings.');
   const assets=await call('assets');
   check(Array.isArray(assets.assets),'Invalid asset list');
-  log('Bridge '+info.version+' · tools '+list.length+' · draftMode '+info.draftMode+' · maxConcurrent '+info.maxConcurrent+' · files '+files.length+' · assets '+assets.assets.length);
+  log('Bridge '+info.version+' · tools '+list.length+' · draftMode '+info.draftMode+' · maxConcurrent '+info.maxConcurrent+' · maxQueued '+info.maxQueued+' · files '+files.length+' · assets '+assets.assets.length);
   if(!mode)return;
   check(!info.running,'Wait until existing jobs have finished.');
   if (mode === '--parallel-read') {

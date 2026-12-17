@@ -6,7 +6,7 @@ Give a Paperclip agent access to Figma Design through an Antigravity CLI (`agy`)
 
 This independent, local MCP server is useful when Paperclip's isolated runtime cannot see the Figma connection in your usual CLI profile. The bridge runs as your local user. Paperclip receives a separate bridge token. Google and Figma sign-in stay with the CLI.
 
-**Version 0.3.0** starts in read-only mode. It runs two independent jobs by default and queues conflicting requests to the same file.
+**Version 0.3.1** starts in read-only mode. It runs two independent jobs by default and queues conflicting requests to the same file.
 
 ## Quick start
 
@@ -114,7 +114,20 @@ node assets.mjs list
 
 ## How concurrent jobs work
 
-`--concurrency` accepts 1 through 4. The default is **2 active jobs and up to 16 waiting**. These limits apply to one server process. Use `--concurrency 1` if your CLI or account works best with one request at a time.
+Each bridge process defaults to **2 active jobs and 16 waiting jobs**. Each active job can launch a CLI process. Waiting jobs do not use CLI slots. Start small and check memory use and provider quotas before raising concurrency.
+
+| CLI flag | Optional numeric field in local.config.json | Accepted values |
+| --- | --- | --- |
+| `--concurrency` | `maxConcurrent` | Positive integer |
+| `--queue-size` | `maxQueued` | Non-negative integer. Zero rejects work that cannot start immediately, including file conflicts. |
+
+Use decimal integers within JavaScript’s safe integer range. To persist these settings, add the numeric fields to your existing private config and keep all other fields intact. Command-line flags override the corresponding saved values for one run. Wait for all jobs to finish, restart the server, and run `node probe.mjs` from another terminal to check the effective limits.
+
+```sh
+node server.mjs --drafts --concurrency 2 --queue-size 16
+```
+
+The limits apply to jobs, so a single agent can use multiple slots. Keep dependent tasks in sequence. A larger queue can increase wait time. If a client times out, check the original job ID before taking further action.
 
 | Incoming requests | Behavior |
 | --- | --- |
@@ -123,7 +136,7 @@ node assets.mjs list
 | Two edits in separate files | Can run together when capacity is available |
 | Two edits in the same file | Run in order, even if the nodes or pages differ |
 
-`ping` reports `running`, `maxConcurrent`, `activeJobs`, and `queuedJobs`. Local calls remain available while remote jobs run. If the queue is full, wait for capacity before submitting new work.
+`ping` reports `running`, `maxConcurrent`, `maxQueued`, `activeJobs`, and `queuedJobs`. Local calls remain available while remote jobs run. If the queue is full, wait for capacity before submitting new work.
 
 Save each returned `jobId`. While its status is `queued` or `running`, poll `stat` at least five seconds apart. To inspect an existing job, substitute its ID here.
 

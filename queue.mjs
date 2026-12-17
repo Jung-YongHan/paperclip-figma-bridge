@@ -7,16 +7,20 @@ const HISTORY_LIMIT = 64;
 const HISTORY_TTL_MS = 30 * 60_000;
 const conflicts = (a, b) => a.key === b.key && (a.write || b.write);
 
-export function createQueue({ maxConcurrent = 2, maxQueued = 16, execute, log }) {
-  if (!Number.isInteger(maxConcurrent) || maxConcurrent < 1 || maxConcurrent > 4)
-    throw new Error('Concurrency must be an integer from 1 to 4.');
-  if (!Number.isInteger(maxQueued) || maxQueued < 0 || maxQueued > 16)
-    throw new Error('Queue capacity must be an integer from 0 to 16.');
+export function queueLimits({ maxConcurrent = 2, maxQueued = 16 } = {}) {
+  if (!Number.isSafeInteger(maxConcurrent) || maxConcurrent < 1)
+    throw Error('Concurrency must be a positive safe integer.');
+  if (!Number.isSafeInteger(maxQueued) || maxQueued < 0)
+    throw Error('Queue size must be a non-negative safe integer.');
+  return { maxConcurrent, maxQueued };
+}
 
+export function createQueue({ execute, log, ...options }) {
+  const { maxConcurrent, maxQueued } = queueLimits(options);
   const active = new Set();
   const waiting = [];
   const history = new Map();
-  const controller = new AbortController();
+  let stopped = false;
 
   function gc() {
     const cutoff = Date.now() - HISTORY_TTL_MS;
@@ -59,12 +63,12 @@ export function createQueue({ maxConcurrent = 2, maxQueued = 16, execute, log })
   async function run(item) {
     let result;
     try {
-      result = await execute(item, controller.signal);
+      result = await execute(item, item.controller.signal);
       if (!result || typeof result.ok !== 'boolean') throw Error('Invalid runner result');
     } catch {
       result = { ok: false, outcomeUnknown: item.write, message: 'Runner error. Inspect the target before retrying a write.' };
     }
-    if (controller.signal.aborted && item.write && !result.ok) {
+    if (stopped && item.write && !result.ok) {
       result = { ...result, outcomeUnknown: true };
     }
     const status = result.ok ? 'reported_completed' : result.outcomeUnknown ? 'outcome_unknown' : 'failed';
@@ -78,10 +82,11 @@ export function createQueue({ maxConcurrent = 2, maxQueued = 16, execute, log })
   }
 
   function pump() {
-    while (!controller.signal.aborted && waiting.length && active.size < maxConcurrent) {
+    while (!stopped && waiting.length && active.size < maxConcurrent) {
       const i = waiting.findIndex(eligible);
       if (i < 0) break;
       const [item] = waiting.splice(i, 1);
+      item.controller = new AbortController();
       active.add(item);
       transition(item, 'running');
       item.done = Promise.resolve().then(() => run(item));
@@ -89,7 +94,7 @@ export function createQueue({ maxConcurrent = 2, maxQueued = 16, execute, log })
   }
 
   function submit({ name, args, key, write, digest }) {
-    if (controller.signal.aborted) throw Error('Shutting down.');
+    if (stopped) throw Error('Shutting down.');
     const job = { jobId: randomUUID(), operation: name, status: 'queued', submittedAt: new Date().toISOString() };
     if (name !== 'who') job.file = args.file || 'test';
     const item = { job, key, write, args, digest };
@@ -118,7 +123,8 @@ export function createQueue({ maxConcurrent = 2, maxQueued = 16, execute, log })
   }
 
   async function stop() {
-    controller.abort();
+    stopped = true;
+    for (const item of active) item.controller.abort();
     cancelWhere(() => true, 'Server stopped before the job could run.');
     await Promise.allSettled([...active].map(item => item.done));
   }
