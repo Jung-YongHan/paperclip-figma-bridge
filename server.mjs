@@ -1,0 +1,200 @@
+import { createServer } from 'node:http';
+import { timingSafeEqual } from 'node:crypto';
+import { readFileSync, existsSync, mkdirSync, statSync, mkdtempSync, rmSync, lstatSync } from 'node:fs';
+import { dirname, join, isAbsolute } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
+
+const ROOT = dirname(fileURLToPath(import.meta.url));
+const VERSION = '0.3.0';
+const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26'];
+import { toolList, validate, isWrite } from './actions.mjs';
+import { resolveFile, listFiles } from './files.mjs';
+import { listAssets, stageAsset, assetDigest } from './assets.mjs';
+import { makePrompt, parseReport } from './execution.mjs';
+export { makePrompt };
+import { createQueue } from './queue.mjs';
+import { parseArgs } from 'node:util';
+const isObj = o => o !== null && typeof o === 'object' && !Array.isArray(o);
+function configOK(c) {
+  if (!isObj(c) || c.version !== 1 || !Number.isInteger(c.port) || c.port < 1024 || c.port > 65535 ||
+      !/^[a-f0-9]{64}$/.test(c.token || '') || !isAbsolute(c.agyPath || '') ||
+      (c.model != null && (typeof c.model !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(c.model))) ||
+      !/^https:\/\/www\.figma\.com\/design\/[A-Za-z0-9]{6,128}\/Bridge-Design$/.test(c.fileUrl || '')) {
+    throw new Error('Invalid local.config.json. Run node setup.mjs on your Mac.');
+  }
+  return c;
+}
+export function runAgy(prompt, config, operation, signal, context = {}) {
+  return new Promise(resolve => {
+    const timeout = ['who','peek'].includes(operation) ? 120_000 : 360_000;
+    const args = ['-p', prompt, ...(config.model ? ['--model', config.model] : []), '--output-format', 'json',
+      '--print-timeout', (timeout / 1000 - 10) + 's', '--mode', 'default', '--sandbox'];
+    let child;
+    try {
+      const env={...process.env};
+      for(const key of ['FIGMA_READ_TOKEN','FIGMA_ACCESS_TOKEN','FIGMA_TOKEN','PAPERCLIP_API_KEY'])delete env[key];
+      child = (context.launch || spawn)(config.agyPath, args, {env,
+        cwd: context.cwd || join(ROOT, 'work'), shell: false, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true
+      });
+    } catch { resolve({ ok: false, message: 'Could not launch local Antigravity.' }); return; }
+    let out = '', err = '', finished = false, stopped = false, stopReason = '';
+    const finish = result => {
+      if (finished) return;
+      finished = true; clearTimeout(timer); clearTimeout(hardKill); signal?.removeEventListener('abort', aborted);
+      resolve(result);
+    };
+    let hardKill;
+    const stop = reason => {
+      if (stopped || finished) return;
+      stopped = true; stopReason = reason;
+      child.kill('SIGTERM');
+      hardKill = setTimeout(() => child.kill('SIGKILL'), 2500);
+    };
+    const aborted = () => stop('Executor stopped.');
+    const timer = setTimeout(() => stop('Antigravity timed out.'), timeout);
+    signal?.addEventListener('abort', aborted, { once: true });
+    if (signal?.aborted) aborted();
+    child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
+    child.stdout.on('data', b => { if (stopped) return; out += b.toString(); if (out.length > 1_000_000) stop('Response exceeded output limit.'); });
+    child.stderr.on('data', b => { if (stopped) return; err += b.toString(); if (err.length > 300_000) stop('Diagnostic output exceeded limit.'); });
+    child.on('error', () => finish({ ok: false, message: 'Could not execute local Antigravity.' }));
+    child.on('close', code => {
+      if (stopped) return finish({ ok: false, message: stopReason, outcomeUnknown: isWrite(operation) });
+      if (/authentication required|waiting for authentication|please visit the url to log in/i.test(out + '\n' + err)) {
+        return finish({ ok: false, message: 'Local Antigravity is not authenticated. Reauthenticate interactively in the ordinary Mac terminal; do not copy credentials.', outcomeUnknown:isWrite(operation) });
+      }
+      if (/soft.denied|permission denied|permission.*not granted|requires approval|permission.*blocked/i.test(err)) {
+        return finish({ ok: false, message: 'A CLI tool permission was not granted. Review the specific Antigravity permission; do not bypass all permissions.', outcomeUnknown: isWrite(operation) });
+      }
+      if (code !== 0) return finish({ ok: false, message: 'Antigravity exited with code ' + String(code) + '. Inspect locally without sharing authentication details.', outcomeUnknown: isWrite(operation) });
+      finish(parseReport(out,config,operation,context.args));
+    });
+  });
+}
+
+export function createExecutor(config, {
+  drafts = false, runner = runAgy, root = ROOT, log = msg => console.log(msg),
+  maxConcurrent = 2, maxQueued = 16
+} = {}) {
+  configOK(config);
+  const ok = obj => ({ content: [{ type: 'text', text: JSON.stringify(obj) }] });
+  const fail = message => ({ ...ok({ error: message }), isError: true });
+  function targetFor(name, args) {
+    if (name === 'who') return null;
+    const file = resolveFile(root, config, args.file);
+    if (isWrite(name) && !file.write) throw Error('This file is read-only.');
+    return file.fileUrl;
+  }
+  const queue = createQueue({ maxConcurrent, maxQueued, execute, log });
+
+  async function execute({ job, key, args, digest }, signal) {
+    const name = job.operation;
+    const cfg = { ...config, fileUrl: key ?? config.fileUrl };
+    let cwd, started = false;
+    try {
+      // Never silently retarget a job when the operator edits an alias or asset.
+      if (signal.aborted || targetFor(name, args) !== key)
+        throw Error('File registration changed.');
+      const work = join(root, 'work');
+      mkdirSync(work, { recursive: true, mode: 0o700 });
+      if (!lstatSync(work).isDirectory()) throw Error('Invalid work directory.');
+      cwd = mkdtempSync(join(work, 'run-'));
+      const asset = name === 'place' ? stageAsset(root, args.asset, cwd) : undefined;
+      if (asset && asset.sha256 !== digest) throw Error('Image changed while queued.');
+      const prompt = makePrompt(name, args, cfg, asset);
+      started = true;
+      return await runner(prompt, cfg, name, signal, { cwd, args });
+    } catch (e) {
+      if (started) throw e;
+      return { ok: false, outcomeUnknown: false, message: e.code ?
+        'Cannot prepare local working directory.' : e.message };
+    } finally {
+      if (cwd) {
+        try { rmSync(cwd, { recursive: true, force: true, maxRetries: 2 }); }
+        catch { job.cleanupWarning = 'Check leftover local work/run-* folder.'; }
+      }
+    }
+  }
+
+  function call(name, args) {
+    try {
+      validate(name, args, drafts);
+      if (name === 'ping') return ok({ service: 'Paperclip Figma Bridge', version: VERSION,
+        draftMode: drafts, ...queue.counts(), message: 'Local bridge reachable; Figma authentication not checked.' });
+      if (name === 'stat') return ok(queue.stat(args.jobId));
+      if (name === 'files') return ok({ files: listFiles(root, config, drafts) });
+      if (name === 'assets') return ok({ assets: listAssets(root) });
+      const key = targetFor(name, args);
+      const digest = name === 'place' ? assetDigest(root, args.asset) : undefined;
+      return ok(queue.submit({ name, key, args, write: isWrite(name), digest }));
+    } catch (e) { return fail(e.code ? 'Local operation failed. Check file permissions.' : e.message || 'Invalid request.'); }
+  }
+
+  const server = createServer(async (req, res) => {
+    const send = (status, value) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(value)); };
+    const hosts = ['127.0.0.1:' + config.port, 'localhost:' + config.port];
+    if (!hosts.includes(req.headers.host) || (req.headers.origin && !hosts.map(h => 'http://' + h).includes(req.headers.origin))) return send(403, { error: 'Forbidden origin or host.' });
+    const presented = Buffer.from(String(req.headers.authorization || ''));
+    const required = Buffer.from('Bearer ' + config.token);
+    if (presented.length !== required.length || !timingSafeEqual(presented, required)) {
+      res.setHeader('WWW-Authenticate', 'Bearer realm="bridge-executor"');
+      return send(401, { error: 'A valid bridge token is required.' });
+    }
+    if (req.url !== '/mcp') return send(404, { error: 'Not found.' });
+    if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return send(405, { error: 'Stateless endpoint: POST only.' }); }
+    if (!/^application\/json(?:;|$)/i.test(String(req.headers['content-type'] || ''))) return send(415, { error: 'JSON required.' });
+    const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
+    let body = ''; req.setEncoding('utf8');
+    try {
+      for await (const chunk of req) { body += chunk.toString(); if (Buffer.byteLength(body) > 64_000) return send(413, { error: 'Request too large.' }); }
+      const m = JSON.parse(body);
+      if (!isObj(m) || m.jsonrpc !== '2.0' || typeof m.method !== 'string') return send(400, rpcError(null, -32600, 'Invalid request.'));
+      if (!Object.hasOwn(m, 'id')) { res.writeHead(202); return res.end(); }
+      let result;
+      if (m.method === 'initialize') {
+        const requested = m.params?.protocolVersion;
+        result = { protocolVersion: PROTOCOLS.includes(requested) ? requested : PROTOCOLS[0],
+          serverInfo: { name: 'paperclip-figma-bridge', version: VERSION }, capabilities: { tools: {} },
+          instructions: 'Use ping first. Use files and assets to discover aliases. Remote operations create asynchronous jobs. Poll stat while queued or running. Use sequential calls for dependent work; results are agent-reported. Never retry interrupted writes blindly.' };
+      } else if (m.method === 'ping') result = {};
+      else if (m.method === 'tools/list') result = { tools: toolList(drafts) };
+      else if (m.method === 'tools/call') result = await call(m.params?.name, Object.hasOwn(m.params||{},'arguments') ? m.params.arguments : {});
+      else return send(200, rpcError(m.id, -32601, 'Method not found.'));
+      return send(200, { jsonrpc: '2.0', id: m.id, result });
+    } catch { return send(400, rpcError(null, -32700, 'Invalid JSON request.')); }
+  });
+  server.requestTimeout = 15_000;
+  server.headersTimeout = 10_000;
+  server.stopJobs = queue.stop;
+  server.on('close', () => { void queue.stop(); });
+  return server;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const configPath = join(ROOT, 'local.config.json');
+  if (!existsSync(configPath)) { console.error('Run node setup.mjs first.'); process.exit(1); }
+  if (process.platform !== 'win32' && (statSync(configPath).mode & 0o077) !== 0) {
+    console.error('Config contains a secret; set chmod 600 local.config.json before starting.'); process.exit(1);
+  }
+  let config;
+  try { config = configOK(JSON.parse(readFileSync(configPath, 'utf8'))); }
+  catch { console.error('Invalid local.config.json.'); process.exit(1); }
+  if (!existsSync(config.agyPath)) { console.error('Configured Antigravity executable not found.'); process.exit(1); }
+  mkdirSync(join(ROOT, 'work'), { recursive: true, mode: 0o700 });
+  const { values } = parseArgs({ options: {
+    drafts: { type: 'boolean', default: false },
+    concurrency: { type: 'string', default: '2' }
+  } });
+  const drafts = values.drafts;
+  const server = createExecutor(config, { drafts, maxConcurrent: Number(values.concurrency) });
+  server.listen(config.port, '127.0.0.1', () => console.log('Listening on http://127.0.0.1:' + config.port + '/mcp | drafts: ' + (drafts ? 'ENABLED (registered draft targets only)' : 'OFF')));
+  let stopping = false;
+  for (const s of ['SIGINT', 'SIGTERM']) process.on(s, async () => {
+    if (stopping) return;
+    stopping = true;
+    const closing = new Promise(resolve => server.close(resolve));
+    await Promise.all([closing, server.stopJobs()]);
+    process.exit(0);
+  });
+}

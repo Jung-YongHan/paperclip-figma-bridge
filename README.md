@@ -1,2 +1,164 @@
-# paperclip-figma-bridge
-A local MCP bridge for Paperclip AI agents to inspect and edit Figma designs through an authenticated Antigravity CLI, with a bounded queue and per-file concurrency control.
+# Paperclip Figma Bridge
+
+[한국어](README.ko.md) · [Agent instructions and examples](skills/figma-bridge/SKILL.md)
+
+Give a Paperclip agent access to Figma Design through an Antigravity CLI (`agy`) session you have already authenticated on the same computer. The agent can inspect a specific layer, draft an editable screen, and return a Figma link for review.
+
+This independent, local MCP server is useful when Paperclip's isolated runtime cannot see the Figma connection in your usual CLI profile. The bridge runs as your local user. Paperclip receives a separate bridge token. Google and Figma sign-in stay with the CLI.
+
+**Version 0.3.0** starts in read-only mode. It runs two independent jobs by default and queues conflicting requests to the same file.
+
+## Quick start
+
+These commands assume macOS, Node.js 22.14 or newer, and a local Paperclip installation. The bridge uses Node's built-in modules. No package installation is required.
+
+### 1. Check the local CLI
+
+Run these commands as the user who will start the bridge.
+
+```sh
+node --version
+agy --version
+agy mcp list
+```
+
+Open `agy` interactively. Confirm the [Figma MCP server](https://developers.figma.com/docs/figma-mcp-server/) is connected and ask it to call `whoami`. Resolve any Google or Figma sign-in prompts there. An account check alone does not establish write access to a particular file.
+
+### 2. Start in read-only mode
+
+Create a dedicated Figma Design file for testing. Add a small frame with a text layer so you can check the result. Run the following from a private local directory.
+
+```sh
+git clone https://github.com/Jung-YongHan/paperclip-figma-bridge.git
+cd paperclip-figma-bridge
+node setup.mjs
+node server.mjs
+```
+
+At the prompt, paste the test file's Design URL. Setup reserves the alias `test`, generates a private token in `local.config.json`, and preserves an existing configuration. To override settings, set the following environment variables **before the first setup**.
+
+| Variable | Purpose |
+| --- | --- |
+| `AGY_PATH` | Absolute path to the local `agy` executable |
+| `AGY_MODEL` | Optional model ID available to your signed-in CLI. Omit it to use the CLI default. |
+| `BRIDGE_PORT` | Local port, defaults to `8849` |
+
+Leave the server running. In a second terminal, enter the repository directory. First check the local server, then use a small frame's actual node ID in place of `12:34`. A Figma selection URL ending in `node-id=12-34` corresponds to `12:34`.
+
+```sh
+node verify.mjs
+node verify.mjs --read 12:34
+```
+
+The first command checks local configuration and tool discovery without invoking the model. The second requests account information and node metadata through `agy`. Compare the response with your file. Remote calls can consume model and Figma quotas.
+
+To check parallel reads, replace both IDs with small nodes in the same test file and run `node verify.mjs --parallel-read 12:34 12:35` while the bridge is idle. This requests two real reads. Look for `activeJobs 2` followed by two matching node IDs. A fast response may finish before the sample.
+
+### 3. Connect Paperclip
+
+Add a custom HTTP MCP server in Paperclip. Paperclip must be able to reach the same loopback interface as the bridge. A separate container or remote host has its own loopback interface.
+
+| Field | Value |
+| --- | --- |
+| Name | `paperclip-figma-bridge` |
+| Endpoint | `http://127.0.0.1:8849/mcp` or the port you selected |
+| Authentication | Bearer token from setup |
+| Access | Only trusted agents assigned to this work |
+
+On macOS, copy the token directly to the clipboard, paste it into the connection's secret field, then clear the clipboard with `pbcopy < /dev/null`. Do not paste it into chat or an issue.
+
+```sh
+node setup.mjs token | pbcopy
+```
+
+Refresh tool discovery. Expect **8 tools**. Try this request in a new Paperclip task, substituting your node ID.
+
+> Call `ping` and `files`, then call `peek` with `{"file":"test","nodeId":"12:34"}`. Save the job ID and poll `stat` every five seconds until it finishes. Report the node's name, size, and link. Make no changes.
+
+The optional [agent instructions](skills/figma-bridge/SKILL.md) include sample arguments for each design workflow.
+
+### 4. Enable draft editing when ready
+
+Wait for the queue and active jobs to drain. Stop the foreground server with Control+C, restart it with writes enabled, and refresh the connection in Paperclip.
+
+```sh
+node server.mjs --drafts --concurrency 2
+```
+
+Expect **17 tools**. The reserved `test` file now accepts writes. Other files must be registered with `--write`.
+
+To make one **real change** to the test file, run the following once in the second terminal. It creates a uniquely named wireframe, reads it back, and requests a visual review. Open the returned link to confirm the editable layers. Each run creates another frame.
+
+```sh
+node verify.mjs --test-write
+```
+
+## Files and assets
+
+Register files locally and give agents aliases. The following commands prompt for two distinct Figma Design URLs.
+
+```sh
+node files.mjs add reference
+node files.mjs add workspace --write
+node files.mjs list
+```
+
+`reference` stays read-only. `workspace` accepts writes while `--drafts` is active. Use `node files.mjs remove workspace` to remove its local registration. This leaves the Figma file intact.
+
+For images, register a trusted, static PNG, JPEG, or WebP up to 8 MiB. Registration saves a local copy with the original metadata. Remove sensitive metadata beforehand. The `place` tool uploads that copy to Figma when requested.
+
+```sh
+node assets.mjs add welcome "$HOME/Downloads/welcome.png"
+node assets.mjs list
+```
+
+## How concurrent jobs work
+
+`--concurrency` accepts 1 through 4. The default is **2 active jobs and up to 16 waiting**. These limits apply to one server process. Use `--concurrency 1` if your CLI or account works best with one request at a time.
+
+| Incoming requests | Behavior |
+| --- | --- |
+| Two reads for one file | Can run together when capacity is available |
+| A read and a write for one file | The write gets exclusive access. Conflicting operations keep their order. |
+| Two edits in separate files | Can run together when capacity is available |
+| Two edits in the same file | Run in order, even if the nodes or pages differ |
+
+`ping` reports `running`, `maxConcurrent`, `activeJobs`, and `queuedJobs`. Local calls remain available while remote jobs run. If the queue is full, wait for capacity before submitting new work.
+
+Save each returned `jobId`. While its status is `queued` or `running`, poll `stat` at least five seconds apart. To inspect an existing job, substitute its ID here.
+
+```sh
+node probe.mjs --call stat '{"jobId":"00000000-0000-0000-0000-000000000000"}'
+```
+
+- `reported_completed` means the CLI reported success. Check `result.report.evidence`, the returned node link, and the design in Figma.
+- `failed` or `cancelled` means the request did not complete successfully. Inspect any related changes before resubmitting.
+- `outcome_unknown` means a write may have partially or fully landed. The bridge cancels queued writes to that file. New submissions can still be accepted. Pause edits and reconcile the actual file before sending anything else.
+
+Jobs exist in memory. Restarting the server loses queued work and status history. A client timeout or a missing job record gives no assurance that a write was skipped. **Never retry a write automatically.** Wait for prerequisite results before scheduling dependent jobs. File ordering only covers this bridge process, so coordinate manual edits and other clients separately.
+
+## Tool reference
+
+| Scope | Tools | Purpose |
+| --- | --- | --- |
+| Local | `ping`, `files`, `assets`, `stat` | Inspect service state, aliases, and job results |
+| Remote reads | `who`, `peek`, `review`, `handoff` | Check the account, inspect metadata, review a rendered screen, or prepare developer notes |
+| Draft screens | `flow`, `wire`, `draft`, `revise` | Draw a flow in Figma Design, add a wireframe or polished screen, or revise a copy |
+| Local design system | `component`, `tokens` | Create components and variants or reuse matching variables and text styles |
+| Interaction and edits | `proto`, `edit`, `place` | Add same-page prototype links, change exact text in place, or add an image and optionally replace a fill |
+
+## Trust and troubleshooting
+
+- Keep the endpoint on loopback. Agents sharing the token share the bridge's capabilities. Limit access in Paperclip and keep approved designs in files the authenticated user cannot edit.
+- File aliases and argument checks constrain bridge requests. A model performs the actual operations through `agy`, with the access of your authenticated session. Use a dedicated profile and narrowly scoped files. Review results before publishing or handing them off.
+- Local execution still sends requests to Google and Figma. Treat file content, images, prompts, and returned links as sensitive. Keep `local.config.json`, `local.files.json`, `work/`, and logs private.
+- If `ping` succeeds but `who` fails, check the same user's interactive CLI login and Figma MCP permissions. For large files, inspect a small node with `peek` instead of requesting the whole page.
+- If draft tools are missing, check `draftMode`, refresh Paperclip's tool list, then check the agent's permissions and the file's `writable` flag.
+
+## Local tests
+
+```sh
+node --test test.mjs "*.test.mjs"
+```
+
+The suite uses temporary files and simulated provider responses. Run the live checks above separately to verify your own connection.

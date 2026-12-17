@@ -1,0 +1,111 @@
+import { ALIAS } from './files.mjs';
+import { validateAssetName } from './assets.mjs';
+
+const obj=(properties={},required=[])=>({type:'object',properties,required,additionalProperties:false});
+const str=(maxLength,pattern)=>({type:'string',minLength:1,maxLength,...(pattern?{pattern}:{})});
+const opt=(...values)=>({type:'string',enum:values});
+const num=(minimum,maximum,type='number')=>({type,minimum,maximum});
+const arr=(items,maxItems,minItems=1)=>({type:'array',items,minItems,maxItems});
+const file=str(48,ALIAS), nodeId=str(37,'^[0-9]{1,18}:[0-9]{1,18}$');
+const title=str(80,'^[^\\r\\n]+$'), brief=str(2400);
+const screen=obj({file,title,width:num(240,2560,'integer'),height:num(240,3000,'integer'),brief},['title','width','height','brief']);
+const part=str(48,'^[^,=\\r\\n]+$'), id=str(32,'^[a-zA-Z][a-zA-Z0-9_-]*$');
+const family=str(80), style=str(60), name=str(96,'^[^\\r\\n]+$');
+const platform=opt('web','ios','android','all');
+const tools=[];
+function define(name,description,schema=obj(),write=false,destructive=false) {
+  tools.push({name,description:description+(Object.hasOwn(expected,name)?' Asynchronous. Use stat with jobId.':''),
+    inputSchema:schema,annotations:{readOnlyHint:!write,destructiveHint:destructive,
+      ...(write?{idempotentHint:false}:{}),openWorldHint:Object.hasOwn(expected,name)}});
+}
+// Each subarray is a requirement. One reported tool in every subarray must match.
+export const expected={
+  who:[['whoami']],peek:[['get_metadata','get_design_context','get_screenshot']],
+  review:[['get_screenshot'],['get_metadata','get_design_context']],
+  handoff:[['get_design_context'],['get_screenshot']],
+  draft:[['use_figma']],wire:[['use_figma']],revise:[['use_figma']],edit:[['use_figma']],
+  flow:[['use_figma']],component:[['use_figma']],proto:[['use_figma']],tokens:[['use_figma']],
+  place:[['upload_assets'],['get_screenshot']]
+};
+define('ping','Check bridge health and draft mode locally. No AI or Figma call.');
+define('files','List registered Design file aliases and current write access. If omitted, file defaults to test.');
+define('assets','List private registered image aliases, mime types, sizes and digests. No paths or file contents.');
+define('who','Read Figma identity, plan and seat without identifiers.');
+define('peek','Inspect file metadata or one node. Use nodeId like 12:34.',obj({file,nodeId}));
+define('review','Visual QA using rendered screenshot and layer metadata. Optional same-file reference node.',obj({file,nodeId,compareId:nodeId,platform,focus:str(600)},['nodeId']));
+define('handoff','Read a design and produce an engineering handoff with layout, tokens, states and acceptance checks.',obj({file,nodeId,platform},['nodeId']));
+define('stat','Read job state. Poll while queued or running. Wait at least 5 seconds between polls. Never retry an uncertain write automatically.',obj({jobId:str(36,'^[0-9a-f-]{36}$')},['jobId']));
+define('draft','Append one editable high-fidelity screen in a registered draft file.',screen,true);
+define('wire','Append one low-fidelity Auto Layout wireframe. Include the scenario and state.',screen,true);
+define('revise','Clone the specified frame, apply feedback to the copy under a new title, preserve the original.',obj({file,nodeId,title,brief},['nodeId','title','brief']),true);
+define('edit','Replace exact text in one unlocked TEXT node. Requires its current string. Prefer revise for layout changes.',
+  obj({file,nodeId,before:str(1000),after:str(1000)},['nodeId','before','after']),true,true);
+define('flow','Draw an editable flow in Figma Design. IDs are simple local step names. Edges can carry labels.',
+  obj({file,title,steps:arr(obj({id,label:str(100)},['id','label']),24),
+    edges:arr(obj({from:id,to:id,label:str(48)},['from','to']),48,0)},['title','steps']),true);
+define('component','Create a local component or a variant set from copies of existing frames. Property defaults to State.',
+  obj({file,title,property:part,variants:arr(obj({nodeId,value:part},['nodeId','value']),12)},['title','variants']),true);
+define('tokens','Create or reuse local color and spacing variables in one collection and local text styles. Refuse mismatched values.',
+  obj({file,collection:title,colors:arr(obj({name,value:str(7,'^#[0-9a-fA-F]{6}$')},['name','value']),48,0),
+    spacing:arr(obj({name,value:num(0,4096)},['name','value']),40,0),
+    textStyles:arr(obj({name,family,style,size:num(1,512),lineHeight:num(1,1024)},['name','family','style','size','lineHeight']),20,0)},['collection']),true);
+define('proto','Append a prototype link per source and trigger to a same-page frame. No existing trigger replacement.',
+  obj({file,links:arr(obj({from:nodeId,to:nodeId,trigger:opt('click','hover'),transition:opt('instant','dissolve','smart')},
+    ['from','to','trigger','transition']),24)},['links']),true);
+define('place','Upload a registered image as a new frame. To replace a specific layer fill, supply nodeId and replaceFill=true.',
+  obj({file,asset:str(48,ALIAS),nodeId,replaceFill:{type:'boolean'}},['asset']),true,true);
+
+export const toolList=drafts=>tools.filter(t=>drafts||t.annotations.readOnlyHint);
+export const isWrite=name=>tools.some(t=>t.name===name && !t.annotations.readOnlyHint);
+const bad=()=>{ throw Error('Invalid arguments. Check names, sizes, IDs and values. URLs, paths and executable instructions are not accepted.'); };
+function check(s,v) {
+  if(s.type==='object'){
+    if(!v||typeof v!=='object'||Array.isArray(v)||s.required.some(k=>!Object.hasOwn(v,k))) bad();
+    for(const [k,x] of Object.entries(v)){
+      if(!Object.hasOwn(s.properties,k)) bad();
+      check(s.properties[k],x);
+    }
+  } else if(s.type==='array'){
+    if(!Array.isArray(v)||v.length<s.minItems||v.length>s.maxItems) bad();
+    v.forEach(x=>check(s.items,x));
+  } else if(s.type==='string'){
+    if(typeof v!=='string'||!v.trim()||v.length>s.maxLength||(s.enum&&!s.enum.includes(v))||
+       (s.pattern&&!new RegExp(s.pattern).test(v))||
+       /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]|(?:https?|file|ssh|data|javascript|ftp):(?:\/\/)?|figma\.com\/|(?:^|\s)(?:~\/|\/(?:Users|etc|private|home|var|tmp)\/|\.\.\/)|\b(?:figd_|ya29\.|sk-proj-)\S+/i.test(v)) bad();
+  } else if(s.type==='boolean'){if(typeof v!=='boolean') bad();}
+  else if(!Number.isFinite(v)||v<s.minimum||v>s.maximum||(s.type==='integer'&&!Number.isInteger(v))) bad();
+}
+const unique=values=>{if(new Set(values).size!==values.length)bad();};
+export function validate(name,a,drafts) {
+  const t=toolList(drafts).find(t=>t.name===name);
+  if(!t)throw Error('Tool unavailable. Writes require --drafts.');
+  check(t.inputSchema,a);
+  if(name==='edit' && a.before===a.after) bad();
+  if(name==='review' && a.compareId===a.nodeId) bad();
+  if(name==='place'){
+    validateAssetName(a.asset);
+    if(Boolean(a.nodeId)!==(a.replaceFill===true))bad();
+  }
+  if(name==='flow'){
+    const ids=a.steps.map(s=>s.id);
+    unique(ids);
+    unique((a.edges||[]).map(e=>JSON.stringify([e.from,e.to,e.label||''])));
+    for(const e of a.edges||[])if(e.from===e.to||!ids.includes(e.from)||!ids.includes(e.to))bad();
+  }
+  if(name==='component'){
+    unique(a.variants.map(v=>v.nodeId));
+    unique(a.variants.map(v=>v.value.trim()));
+  }
+  if(name==='proto'){
+    unique(a.links.map(v=>v.from+'-'+v.trigger));
+    if(a.links.some(v=>v.from===v.to))bad();
+  }
+  if(name==='tokens'){
+    const vars=[...(a.colors||[]),...(a.spacing||[])], styles=a.textStyles||[];
+    if(!vars.length&&!styles.length)bad();
+    unique(vars.map(x=>x.name.trim()));
+    unique(styles.map(x=>x.name.trim()));
+    if(vars.some(v=>/[.{}$]/.test(v.name)||v.name.trim()!==v.name))bad();
+  }
+  return a;
+}

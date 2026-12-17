@@ -1,0 +1,20 @@
+{
+  "name": "paperclip-figma-bridge",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "description": "Local MCP bridge from Paperclip to Figma through an authenticated Antigravity CLI",
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "scripts": {
+    "setup": "node setup.mjs",
+    "start": "node server.mjs",
+    "drafts": "node server.mjs --drafts",
+    "test": "node --test test.mjs \"*.test.mjs\""
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Jung-YongHan/paperclip-figma-bridge.git"
+  }
+}
