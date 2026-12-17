@@ -91,7 +91,7 @@ test('review and handoff require rendered evidence, redact links, token and emai
 test('real child process handles successful JSON, zero-exit permission refusals and interrupted writes',async()=>{
   const run=(code,ctrl)=>runAgy('test',config,'draft',ctrl?.signal,{cwd:tmpdir(),launch:(exe,argv,opts)=>{
     assert.equal(exe,'fake-agy');assert.ok(argv.includes('--sandbox'));assert.equal(opts.shell,false);
-    assert.ok(!Object.hasOwn(opts.env,'FIGMA_READ_TOKEN'));
+    assert.ok(!Object.hasOwn(opts.env,'FIGMA_TOKEN'));
     return spawn(process.execPath,['-e',code],opts);
   }});
   const body='process.stdout.write('+JSON.stringify(wrap(good))+')';

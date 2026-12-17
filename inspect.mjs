@@ -1,15 +1,11 @@
 import {join} from 'node:path';
-import {writeFileSync} from 'node:fs';
-import {readAccess} from './read-access.mjs';
-import {readStructure,readPng} from './figma-read.mjs';
-import {redact,makePrompt} from './execution.mjs';
+import {writeFileSync,mkdtempSync} from 'node:fs';
+import {makePrompt,viewPrompt,parseReport} from './execution.mjs';
 
 const MAX_JOB_BYTES = 8*1024*1024, MAX_TOTAL_BYTES = MAX_JOB_BYTES*4;
 const TTL = 5*60_000;
 const rootKey = (url,id) => url+'#'+id;
 const nodeLink = (url,id) => url+'?node-id='+id.replace(':','-');
-const safeCode = e => /^FIGMA_(?:[A-Z_]+|HTTP_\d{3})$/.test(e?.code) ? e.code : 'FIGMA_READ_FAILED';
-
 // Avoid keeping large base64 strings in job history. Scope media to the same job
 // and file registration, evict early under memory pressure, and expire even when idle.
 export function imageCache(clock=Date.now) {
@@ -42,7 +38,7 @@ export function imageCache(clock=Date.now) {
   return {put,get,clear(){for(const id of entries.keys())drop(id);}};
 }
 
-export function inspector({root,runner,request,media}) {
+export function inspector({runner,media}) {
   // Hints are numeric IDs only. They are scoped to the registered file and
   // returned root, and never replace the fresh, authoritative read.
   const hints=new Map();
@@ -61,94 +57,133 @@ export function inspector({root,runner,request,media}) {
     const warnings=[];
     const hint=hints.get(rootKey(key,nodeId));
     const prior=hint?.until>Date.now()?hint.ids:[];
-    let structure,token;
-    const images=[];
-    function check() {
+    const sections=args.sections || (name!=='handoff'&&prior.length?prior:undefined);
+    const scoped=sections?{...args,sections}:args;
+    const stats={matched:0,files:0,metadata:0,images:0,viewed:0,rejected:0};
+    let collected=false, descendants;
+    const inScope=id=>!descendants||descendants.has(id);
+    const images=new Map();
+    function check(){
       signal.throwIfAborted();
       if(!checkTarget())throw Error('File registration changed.');
     }
-    try { token=readAccess(root); } catch {warnings.push('FIGMA_TOKEN_FILE_INVALID');}
-    const input={fileUrl:key,nodeId,token,signal,request};
-    if(token){
+    async function invoke(op,a,opts={}){
       check();
-      try {
-        structure=await readStructure(input);
-        structure.summary=redact(structure.summary,cfg);
-      } catch(e){warnings.push(safeCode(e));}
+      let recovered;
+      const res=await runner(makePrompt(op,a,cfg,undefined,opts),cfg,op,signal,
+        {cwd,args:a,collect:data=>{recovered=data;}});
       check();
-      if(warnings.some(code=>/^FIGMA_HTTP_(401|403|429)$/.test(code)))
-        return {ok:false,outcomeUnknown:false,reasons:warnings,
-          message:'REST read refused or rate limited. Check token scope, file access and quota.'};
-      if(structure && !structure.truncated && args.sections) {
-        const existing=new Set(structure.summary.split('\n').slice(1).map(row=>row.split(' ')[0]));
-        const missing=args.sections.filter(id=>!existing.has(id));
-        if(missing.length){
-          return {ok:false,partial:true,reasons:['sections_missing'],outcomeUnknown:false,
-            message:'Section IDs not found under the requested target: '+missing.join(', '),
-            report:{outcome:'blocked',tools:['figma_rest_nodes'],figmaUrl:nodeLink(key,nodeId),
-              evidence:structure.summary,metadata:'complete',sectionIds:structure.sectionIds,checkedSections:[],
-              ...(name==='review'?{pixels:'none'}:{})}};
-        }
-      }
-      // A direct, bounded metadata result needs no model re-interpretation.
-      if(name==='peek' && structure){
+      if(!recovered || !res.report || res.reasons?.some(r=>['permission','missing_tool'].includes(r)))return res;
+      collected=true;
+      for(const k of Object.keys(stats))stats[k]+=recovered.stats[k]||0;
+      if(!recovered.snapshots.length)return res;
+      const r=res.report;
+      const hasHandoff=op==='handoff' && r.metadata==='complete' && r.outcome==='completed' && r.tools.some(t=>t.endsWith('get_design_context'));
+      const expectedLink=nodeLink(key,nodeId);
+      if(r.figmaUrl!==expectedLink && (r.figmaUrl || r.outcome!=='blocked'))return res;
+      const wanted=a.sections||[];
+      const selected=recovered.snapshots.filter(s=>(wanted.includes(s.nodeId) && inScope(s.nodeId))||
+        (!opts.sectionOnly&&(s.nodeId===nodeId || s.nodeId===a.compareId)));
+      if(!selected.length)return res;
+      const visual=op!=='peek', checked=new Set(r.checkedSections||[]);
+      const summaries=selected.filter(s=>s.summary);
+      const structure=summaries.find(s=>s.nodeId===nodeId && s.tool==='get_metadata') ||
+        summaries.find(s=>s.nodeId===nodeId);
+      const observations=[];
+      const tools=new Set(r.tools);
+      for(const snap of selected)tools.add(snap.tool);
+      if(structure){
+        r.metadata=structure.truncated?'summary':'complete';
+        r.sectionIds=structure.sectionIds;
+        r.nodeCount=structure.nodeCount;
         const rows=new Set(structure.summary.split('\n').slice(1).map(row=>row.split(' ')[0]));
-        const wanted=args.sections || structure.sectionIds;
-        const found=wanted.filter(id=>rows.has(id));
-        if (found.length===wanted.length) {
-          const report={outcome:'completed',tools:['figma_rest_nodes'],figmaUrl:nodeLink(key,nodeId),
-            metadata:structure.truncated?'summary':'complete',sectionIds:structure.sectionIds,
-            checkedSections:found,evidence:structure.summary,nodeCount:structure.nodeCount,
-            requestCount:structure.requestCount};
-          remember(key,report);
-          return structure.truncated
-            ? {ok:false,partial:true,reasons:['limited_metadata'],outcomeUnknown:false,report,
-              message:'Bounded structure available. Inspect the listed child IDs for deeper details.'}
-            : {ok:true,report,verification:'Figma REST node metadata'};
+        if(!visual)for(const id of wanted)if(rows.has(id))checked.add(id);
+        if(!structure.truncated){
+          rows.delete(nodeId);
+          descendants=rows;
+          for(const id of checked)if(!inScope(id))checked.delete(id);
         }
+        res.structure={summary:structure.summary,truncated:structure.truncated,sectionIds:structure.sectionIds};
       }
-      if(name==='review'){
-        for(const id of [nodeId,args.compareId].filter(Boolean)){
-          check();
-          try{
-            const png=await readPng({...input,nodeId:id,version:structure?.version});
-            check();
-            writeFileSync(join(cwd,id===nodeId?'target.png':'reference.png'),png,{flag:'wx',mode:0o600});
-            images.push({id,png});
-          }catch(e){
-            const code=safeCode(e);
-            warnings.push(code);
-            if(/^FIGMA_HTTP_(401|403|429)$/.test(code))break;
-          }
+      if(!visual){
+        for(const s of summaries)if(wanted.includes(s.nodeId) && inScope(s.nodeId) && !s.truncated)checked.add(s.nodeId);
+        if(!structure && summaries.length && r.metadata==='none')r.metadata='summary';
+        if(!structure)for(const s of summaries)if(inScope(s.nodeId))observations.push(s.summary);
+      }
+      const staged=new Map();
+      if(visual)for(const {nodeId:id,png} of selected){
+        if(!png||staged.has(id)||(id!==nodeId&&id!==a.compareId&&!inScope(id)))continue;
+        if(id===nodeId||id===a.compareId)images.set(id,png);
+        staged.set(id,png);
+      }
+      if(staged.size){
+        // A file is evidence of retrieval only. A matching native view plus a
+        // concrete observation are both required before crediting visual QA.
+        if(staged.has(nodeId))r.pixels='none';
+        if(staged.has(a.compareId))r.referencePixels='none';
+        for(const id of staged.keys())checked.delete(id);
+        const dir=mkdtempSync(join(cwd,'view-'));
+        const viewFiles=[];
+        for(const [id,png] of staged){
+          const filename=id.replace(':','-')+'.png';
+          writeFileSync(join(dir,filename),png,{flag:'wx',mode:0o400});
+          viewFiles.push({nodeId:id,filename});
         }
+        check();
+        const view=await runner(viewPrompt(viewFiles,a),cfg,op,signal,{cwd:dir,args:a,viewFiles});
+        check();
+        for(const {nodeId:id,evidence} of view.views||[]){
+          if(!staged.has(id))continue;
+          stats.viewed++;
+          if(id===nodeId)r.pixels='full';
+          else if(id===a.compareId)r.referencePixels='full';
+          else checked.add(id);
+          observations.push(id+' '+evidence);
+        }
+        if(!view.ok)warnings.push('IMAGE_VIEW_UNVERIFIED');
       }
+      r.figmaUrl=expectedLink;
+      r.tools=[...tools];
+      r.checkedSections=[...new Set([...wanted.filter(id=>checked.has(id)),...checked])].slice(0,12);
+      if(visual && r.pixels!=='full')r.pixels=checked.size?'sections':'none';
+      if(observations.length)r.evidence=('Recovered observations:\n'+observations.join('\n')).slice(0,15800)+'\nInitial MCP report:\n'+r.evidence.slice(0,8000);
+      if(structure && !visual)r.evidence=structure.summary+'\nInitial MCP report:\n'+r.evidence.slice(0,7500);
+      // Reuse the same coverage gates as inline results. A structural summary
+      // cannot replace an engineering handoff or verify screenshot pixels.
+      const complete=(!visual?!!structure && !structure.truncated && structure.tool==='get_metadata':
+        r.pixels==='full' && r.metadata==='complete' && (!a.compareId||r.referencePixels==='full')) &&
+        wanted.every(id=>checked.has(id)) && (!staged.size || [...staged.keys()].every(id=>
+          id===nodeId?r.pixels==='full':id===a.compareId?r.referencePixels==='full':checked.has(id))) &&
+        (op!=='handoff'||hasHandoff) &&
+        !res.reasons?.includes('incomplete') && r.outcome!=='failed';
+      const reason=res.reasons?.includes('incomplete')?'incomplete':res.reasons?.includes('image_url_only')&&r.pixels!=='full'?'image_url_only':'size_limit';
+      const onlySections=r.metadata==='complete' && (!visual || (r.pixels==='full' && (!a.compareId||r.referencePixels==='full'))) &&
+        wanted.some(id=>!checked.has(id)) && !res.reasons?.includes('incomplete');
+      const repaired={...r,outcome:complete?'completed':r.outcome,reason:(complete||onlySections)?null:reason};
+      const parsed=parseReport(JSON.stringify({status:'SUCCESS',response:repaired}),cfg,op,a);
+      if(parsed.report && r.nodeCount)parsed.report.nodeCount=r.nodeCount;
+      if(res.structure)parsed.structure=res.structure;
+      if(parsed.ok)parsed.verification=visual?'validated MCP output and agent-reported visual inspection':'validated MCP structure';
+      return parsed;
     }
-    check();
-    const discovered=structure ? structure.sectionIds : prior;
-    // The first prompt also requests sectioning if no previous hints exist.
-    const sections=args.sections || (discovered.length?discovered:undefined);
-    const scoped=sections?{...args,sections}:args;
-    const inspection={summary:structure?.summary,images:images.map(image=>image.id)};
-    const invoke=(op,a,opts)=>runner(makePrompt(op,a,cfg,undefined,opts),cfg,op,signal,{cwd,args:a});
-    const denied=warnings.some(code=>/^FIGMA_HTTP_(401|403|429)$/.test(code));
-    const result=denied
-      ? {ok:false,outcomeUnknown:false,reasons:warnings,message:'REST image request refused or rate limited.'}
-      : await invoke(name,scoped,inspection);
+    let result=await invoke(name,scoped);
     check();
     if(result.ok)remember(key,result.report);
     // When the root was opaque, use only new child IDs. Do not submit a
     // duplicate request for the root or retry a denial, write or transport error.
     const report=result.report;
-    if(!result.ok && result.reasons?.some(r=>['size_limit','image_url_only','limited_metadata','sections_missing'].includes(r))
+    if(name!=='handoff' && !result.ok && result.reasons?.some(r=>['size_limit','image_url_only','limited_metadata','sections_missing'].includes(r))
         && !result.reasons.some(x=>['permission','missing_tool'].includes(x)) && (report?.figmaUrl===nodeLink(key,nodeId)||(!report?.figmaUrl && sections && report?.outcome==='blocked'))){
       const ids=sections||report.sectionIds||[];
-      const remaining=ids.filter(id=>!report.checkedSections?.includes(id) && !report.attemptedSections?.includes(id));
+      const remaining=ids.filter(id=>inScope(id) && !report.checkedSections?.includes(id) && !report.attemptedSections?.includes(id));
       if(remaining.length){
         // Sibling IDs are independent targets. A dedicated multi-target
         // read keeps them in this same job and does not nest queue slots.
         const extra=await invoke(name,{...scoped,sections:remaining},{sectionOnly:true});
         check();
-        const valid=extra.report?.figmaUrl===nodeLink(key,nodeId);
+        const denied=extra.reasons?.find(r=>['permission','missing_tool','missing_tool_evidence'].includes(r));
+        if(denied)result.reasons=[...new Set([...result.reasons,denied])];
+        const valid=extra.report?.figmaUrl===nodeLink(key,nodeId) && extra.report.outcome!=='failed' && !denied;
         const done=valid?remaining.filter(x=>extra.report.checkedSections?.includes(x)):[];
         if(done.length && (name==='review'?extra.report.pixels==='sections':extra.report.metadata!=='none')){
           report.figmaUrl=nodeLink(key,nodeId);
@@ -160,21 +195,25 @@ export function inspector({root,runner,request,media}) {
           result.partial=true;
           result.message='Read coverage incomplete. See reasons and verified scope.';
           if(ids.every(x=>report.checkedSections.includes(x)))result.reasons=result.reasons.filter(x=>x!=='sections_missing');
-          if(!result.reasons.length)result.reasons=['root_unverified'];
+          if(!result.reasons.length){
+            const merged=parseReport(JSON.stringify({status:'SUCCESS',response:report}),cfg,name,scoped);
+            if(merged.ok){
+              result={...merged,report,...(result.structure?{structure:result.structure}:{})};
+              remember(key,report);
+            }else result.reasons=['root_unverified'];
+          }
         }
       }
     }
-    if (structure && !result.ok) {
-      result.structure={summary:structure.summary,truncated:structure.truncated,sectionIds:structure.sectionIds};
-      result.partial=true;
-    }
-    if(images.length){
-      if(media.put(job.jobId,key,images))result.imageNodes=inspection.images;
+    if(collected)result.recovery=stats;
+    if(images.size){
+      const list=[nodeId,args.compareId].filter(id=>images.has(id)).map(id=>({id,png:images.get(id)}));
+      if(media.put(job.jobId,key,list))result.imageNodes=list.map(image=>image.id);
       else warnings.push('IMAGES_TOO_LARGE_TO_CACHE');
       if(!result.ok)result.partial=true;
     }
     if(result.partial && !result.reasons?.length)result.reasons=['incomplete'];
-    if(warnings.length&&!denied)result.warnings=[...new Set(warnings)];
+    if(warnings.length)result.warnings=[...new Set(warnings)];
     return result;
   }
   return {inspect,remember};

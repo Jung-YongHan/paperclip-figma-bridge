@@ -6,7 +6,7 @@ Give a Paperclip agent access to Figma Design through an Antigravity CLI (`agy`)
 
 This independent, local MCP server is useful when Paperclip's isolated runtime cannot see the Figma connection in your usual CLI profile. The bridge runs as your local user. Paperclip receives a separate bridge token. Google and Figma sign-in stay with the CLI.
 
-**Version 0.4.0** starts in read-only mode. It runs two independent jobs by default and queues conflicting requests to the same file.
+**Version 0.4.1** starts in read-only mode. It runs two independent jobs by default and queues conflicting requests to the same file.
 
 ## Quick start
 
@@ -105,20 +105,17 @@ Both tools accept `{"file":"test","nodeId":"12:34","sections":["12:35","12:36"]}
 
 `review` requests the full screenshot using `enableBase64Response` when supported. When a response is too large, the agent can inspect individual sections. Check `result.report` for `metadata` (`complete`, `summary`, `none`), `pixels` (`full`, `sections`, `none`) and `checkedSections`. Dimensions or a temporary image URL alone cannot establish a visual result. Section-only review leaves the overall layout unverified.
 
-### Optional direct Figma reads
+### When a response is too large
 
-If MCP limits prevent inspection, you can opt into Figma REST reads. Use a separate Figma personal access token with only `file_content:read`. In macOS **zsh**, enter it at the hidden prompt. Keep it out of agent instructions, command history and Paperclip.
+The bridge uses your existing Figma MCP connection through `agy --sandbox`. If the CLI saves a large `get_metadata`, `get_design_context` or `get_screenshot` response to disk, the bridge checks that it came from the current process and conversation, matches the file, node and tool, and resides in a private location. It skips unverifiable output. It never opens arbitrary files or downloads URLs from responses.
 
-```zsh
-( read -rs 'ACCESS?Figma token > ' && printf '%s' "$ACCESS" | node read-access.mjs set )
-node read-access.mjs status
-```
+If the full result is unavailable, inspect known child sections. A `partial` result ends that read. Check `result.reasons` for missing evidence. If there is no usable evidence, the job can end as `failed`. A saved PNG alone does not prove the agent viewed it.
 
-`status` checks local configuration only. The bridge stores the token locally in `local.figma-read-token` (mode `0600`). Subsequent node-level `peek` and `review` jobs can use it without a restart. Run `node read-access.mjs clear` to remove the local token. Revoke it separately in Figma if needed.
+No separate Figma token is needed. The bridge uses `stream-json` to bind a saved response to its conversation and exact `.system_generated/steps/<index>/` directory. Recognized server names are `figma`, `figma-desktop`, `figma-mcp` and `figma-remote`. For a custom name, set `figmaServerName` in `local.config.json` to your trusted server name and restart the bridge.
 
-The bridge reads a bounded layer summary and can fetch PNGs for review. Only the staged PNGs in the job's private temporary directory are available to the native image viewer. Arbitrary URLs, other local files and MCP overflow files stay off limits.
+In `--inspect` output, `recovery` shows matching calls (`matched`), files read (`files`), decoded structures and PNGs (`metadata` and `images`), confirmed native image views with observations (`viewed`) and rejected inputs (`rejected`). Inline results can succeed with zero files. Recovered structures retain IDs, hierarchy, types and bounds. They omit names and free text. A separate read-only viewer may inspect validated PNG copies in a private job directory. Cleanup removes those copies and leaves the CLI's own data untouched.
 
-In an image-capable MCP client, substitute the review job ID and call `stat` with `{"jobId":"00000000-0000-0000-0000-000000000000","includeImages":true}` to retrieve available PNGs. The cache holds up to 8 MiB per job for up to five minutes and may evict images earlier. Treat the images as private.
+In an image-capable MCP client, substitute the review job ID and call `stat` with `{"jobId":"00000000-0000-0000-0000-000000000000","includeImages":true}` to retrieve available PNGs. The terminal checks print text only. The cache holds up to 8 MiB per job for up to five minutes and may evict images earlier. Treat the images as private.
 
 ## Files and assets
 
@@ -204,8 +201,8 @@ The diagram separates the main path and side branches, draws decisions as diamon
 ## Trust and troubleshooting
 
 - Keep the endpoint on loopback. Agents sharing the token share the bridge's capabilities. Limit access in Paperclip and keep approved designs in files the authenticated user cannot edit.
-- File aliases and argument checks constrain bridge requests. A model operates through `agy` with the access of your authenticated session. Optional REST reads use the separate local token. Use a dedicated profile and narrowly scoped files. Review results before publishing or handing them off.
-- Local execution still sends requests to Google and Figma. Treat file content, images, prompts, and returned links as sensitive. Keep `local.config.json`, `local.files.json`, `local.figma-read-token`, `work/`, and logs private.
+- File aliases and argument checks constrain bridge requests. A model operates through `agy` with the access of your authenticated session. Use a dedicated profile and narrowly scoped files. Review results before publishing or handing them off.
+- Local execution still sends requests to Google and Figma. Treat file content, images, prompts, and returned links as sensitive. Keep `local.config.json`, `local.files.json`, `work/`, and logs private.
 - If `ping` succeeds but `who` fails, check the same user's interactive CLI login and Figma MCP permissions. For large files, inspect a small node with `peek` instead of requesting the whole page.
 - If draft tools are missing, check `draftMode`, refresh Paperclip's tool list, then check the agent's permissions and the file's `writable` flag.
 

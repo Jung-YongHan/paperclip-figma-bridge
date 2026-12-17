@@ -6,12 +6,13 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
-const VERSION = '0.4.0';
+const VERSION = '0.4.1';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 import { toolList, validate, isWrite } from './actions.mjs';
 import { resolveFile, listFiles } from './files.mjs';
 import { listAssets, stageAsset, assetDigest } from './assets.mjs';
-import { makePrompt, parseReport } from './execution.mjs';
+import {traceReader} from './spill.mjs';
+import { makePrompt, parseReport, parseViews } from './execution.mjs';
 export { makePrompt };
 import { createQueue, queueLimits } from './queue.mjs';
 import { inspector, imageCache } from './inspect.mjs';
@@ -20,6 +21,7 @@ const isObj = o => o !== null && typeof o === 'object' && !Array.isArray(o);
 function configOK(c) {
   if (!isObj(c) || c.version !== 1 || !Number.isInteger(c.port) || c.port < 1024 || c.port > 65535 ||
       !/^[a-f0-9]{64}$/.test(c.token || '') || !isAbsolute(c.agyPath || '') ||
+      (c.figmaServerName != null && (typeof c.figmaServerName!=='string' || !/^[a-zA-Z0-9_.-]{1,64}$/.test(c.figmaServerName))) ||
       (c.model != null && (typeof c.model !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(c.model))) ||
       !/^https:\/\/www\.figma\.com\/design\/[A-Za-z0-9]{6,128}\/Bridge-Design$/.test(c.fileUrl || '')) {
     throw new Error('Invalid local.config.json. Run node setup.mjs on your Mac.');
@@ -29,12 +31,14 @@ function configOK(c) {
 export function runAgy(prompt, config, operation, signal, context = {}) {
   return new Promise(resolve => {
     const timeout = operation==='who' || (operation==='peek' && !context.args?.sections) ? 120_000 : 360_000;
-    const args = ['-p', prompt, ...(config.model ? ['--model', config.model] : []), '--output-format', 'json',
+    const streaming=context.args?.nodeId && ['peek','review','handoff'].includes(operation) && (context.collect || context.viewFiles);
+    const args = ['-p', prompt, ...(config.model ? ['--model', config.model] : []), '--output-format', streaming?'stream-json':'json',
       '--print-timeout', (timeout / 1000 - 10) + 's', '--mode', 'default', '--sandbox'];
-    let child;
+    let child, trace;
     try {
       const env={...process.env};
-      for(const key of ['FIGMA_READ_TOKEN','FIGMA_ACCESS_TOKEN','FIGMA_TOKEN','PAPERCLIP_API_KEY'])delete env[key];
+      for(const key of Object.keys(env))if(/^FIGMA_.*TOKEN$/i.test(key)||key==='PAPERCLIP_API_KEY')delete env[key];
+      if(streaming)trace=traceReader({cwd:context.cwd,config,args:context.args,operation,viewFiles:context.viewFiles,home:context.home});
       child = (context.launch || spawn)(config.agyPath, args, {env,
         cwd: context.cwd || join(ROOT, 'work'), shell: false, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true
       });
@@ -57,11 +61,22 @@ export function runAgy(prompt, config, operation, signal, context = {}) {
     signal?.addEventListener('abort', aborted, { once: true });
     if (signal?.aborted) aborted();
     child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
-    child.stdout.on('data', b => { if (stopped) return; out += b.toString(); if (out.length > 1_000_000) stop('Response exceeded output limit.'); });
+    child.stdout.on('data', b => {
+      if(stopped)return;
+      try{
+        if(trace)trace.write(b);
+        else if((out+=b).length>1_000_000)stop('Response exceeded output limit.');
+      }catch{stop('Invalid or oversized CLI stream.');}
+    });
     child.stderr.on('data', b => { if (stopped) return; err += b.toString(); if (err.length > 300_000) stop('Diagnostic output exceeded limit.'); });
     child.on('error', () => finish({ ok: false, message: 'Could not execute local Antigravity.' }));
     child.on('close', code => {
       if (stopped) return finish({ ok: false, message: stopReason, outcomeUnknown: isWrite(operation) });
+      let events;
+      if(trace){
+        try { events=trace.finish(); out=events.out; }
+        catch {return finish({ok:false,message:'Invalid or oversized CLI stream.',outcomeUnknown:false});}
+      }
       if (/authentication required|waiting for authentication|please visit the url to log in/i.test(out + '\n' + err)) {
         return finish({ ok: false, message: 'Local Antigravity is not authenticated. Reauthenticate interactively in the ordinary Mac terminal; do not copy credentials.', outcomeUnknown:isWrite(operation) });
       }
@@ -69,13 +84,20 @@ export function runAgy(prompt, config, operation, signal, context = {}) {
         return finish({ ok: false, message: 'A CLI tool permission was not granted. Review the specific Antigravity permission; do not bypass all permissions.', outcomeUnknown: isWrite(operation) });
       }
       if (code !== 0) return finish({ ok: false, message: 'Antigravity exited with code ' + String(code) + '. Inspect locally without sharing authentication details.', outcomeUnknown: isWrite(operation) });
-      finish(parseReport(out,config,operation,context.args));
+      if(events && context.viewFiles)return finish(parseViews(out,config,events.seen));
+      const result=parseReport(out,config,operation,context.args);
+      if(events && result.report && !signal?.aborted &&
+        !result.reasons?.some(x=>['permission','missing_tool'].includes(x))){
+        try { context.collect(events.collect()); }
+        catch { return finish({ok:false,message:'Could not validate CLI output.',outcomeUnknown:false}); }
+      }
+      finish(result);
     });
   });
 }
 
 export function createExecutor(config, {
-  drafts = false, runner = runAgy, request, root = ROOT, log = msg => console.log(msg),
+  drafts = false, runner = runAgy, root = ROOT, log = msg => console.log(msg),
   maxConcurrent = config.maxConcurrent, maxQueued = config.maxQueued
 } = {}) {
   configOK(config);
@@ -88,7 +110,7 @@ export function createExecutor(config, {
     return file.fileUrl;
   }
   const media = imageCache();
-  const reads = inspector({root,runner,request,media});
+  const reads = inspector({runner,media});
   const queue = createQueue({ maxConcurrent, maxQueued, execute, log });
 
   async function execute({ job, key, args, digest }, signal) {
@@ -105,7 +127,7 @@ export function createExecutor(config, {
       cwd = mkdtempSync(join(work, 'run-'));
       const asset = name === 'place' ? stageAsset(root, args.asset, cwd) : undefined;
       if (asset && asset.sha256 !== digest) throw Error('Image changed while queued.');
-      if(args.nodeId && ['peek','review'].includes(name)){
+      if(args.nodeId && ['peek','review','handoff'].includes(name)){
         started=true;
         return await reads.inspect({job,args,cfg,signal,cwd,checkTarget:()=>targetFor(name,args)===key});
       }

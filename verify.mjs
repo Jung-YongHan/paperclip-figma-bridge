@@ -4,7 +4,7 @@ import { toolList, validate } from './actions.mjs';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 
-export const VERSION = '0.4.0';
+export const VERSION = '0.4.1';
 const usage = 'node verify.mjs [--read [NODE_ID] | --parallel-read NODE_A NODE_B | --inspect FILE NODE_ID [SECTION_ID ...] | --test-write]';
 const nodePattern = /^\d{1,18}:\d{1,18}$/;
 export class Stop extends Error {}
@@ -25,9 +25,17 @@ function nodeOf(report) {
   try { return new URL(report.figmaUrl).searchParams.get('node-id')?.replace('-', ':'); } catch {}
 }
 
+// Report counters only. Never print arbitrary diagnostic keys, paths or artifacts.
+function recoveryCounts(recovery) {
+  const counts = ['matched','files','metadata','images','viewed','rejected']
+    .filter(key => Number.isSafeInteger(recovery?.[key]) && recovery[key] >= 0)
+    .map(key => key+'='+recovery[key]);
+  return counts.length ? 'recovery '+counts.join(' ') : '';
+}
+
 function diagnostics(name, {status, result}, log) {
   const report = result?.report;
-  const fields = [status, report?.outcome, result?.message];
+  const fields = [status, report?.outcome, result?.message, recoveryCounts(result?.recovery)];
   if (name === 'review' && report?.pixels !== 'full') fields.push('Full screenshot not verified.');
   if (Array.isArray(result?.reasons)) fields.push(...result.reasons);
   if (Array.isArray(result?.warnings)) fields.push(...result.warnings);
@@ -111,14 +119,15 @@ export async function verify(rpc,mode='',{log=console.log,sleep=wait,readNode,se
       }
       check(complete,
         name+' incomplete. Inspect the job with node probe.mjs --call stat \'{"jobId":"'+jobId+'"}\'. Do not repeat writes.');
-      log(name+' · reported_completed');
+      const recovery = recoveryCounts(r.result.recovery);
+      log(name+' · reported_completed'+(recovery ? ' · '+recovery : ''));
       return r.result.report;
     }
     throw new Stop(name+' timed out. Check stat and inspect the file first.');
   }
   const init=await rpc('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'bridge-local-check',version:VERSION}});
   const info=await call('ping');
-  check(init.serverInfo?.name==='paperclip-figma-bridge'&&info.version===VERSION&&init.serverInfo.version===info.version,'Expected bridge version 0.4.0.');
+  check(init.serverInfo?.name==='paperclip-figma-bridge'&&info.version===VERSION&&init.serverInfo.version===info.version,'Expected bridge version '+VERSION+'.');
   const list=(await rpc('tools/list')).tools.map(t=>t.name);
   const expected=toolList(info.draftMode);
   check(list.length===(info.draftMode ? 18 : 9)&&list.length===expected.length&&expected.every(t=>list.includes(t.name)),'Unexpected tools');

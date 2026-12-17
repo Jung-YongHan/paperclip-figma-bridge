@@ -1,12 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {tmpdir} from 'node:os';
-import {mkdtempSync,rmSync,readFileSync,readdirSync,statSync} from 'node:fs';
+import {mkdtempSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import {createExecutor} from './server.mjs';
 import {makePrompt,parseReport} from './execution.mjs';
-import {manage} from './read-access.mjs';
 import {imageCache} from './inspect.mjs';
 
 const fileUrl='https://www.figma.com/design/ExampleKey/Bridge-Design', link=fileUrl+'?node-id=10-1';
@@ -17,12 +16,10 @@ const review={...response,tools:['get_metadata','get_screenshot'],pixels:'full',
 const envelope=value=>JSON.stringify({status:'SUCCESS',response:value});
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAIAAADZSiLoAAAAF0lEQVR42mOsmLWHgYGBgYGBiQEGECwAMrwB1AmqNTEAAAAASUVORK5CYII=', 'base64');
 
-async function setup(t,{runner,request,direct=false,drafts=false}) {
+async function setup(t,{runner,drafts=false}) {
   const root=mkdtempSync(join(tmpdir(),'inspect-'));
-  const logs=[],runs=[],api=[];
-  if(direct)await manage(root,['set'],['local-read-example']);
+  const logs=[],runs=[];
   const server=createExecutor(config,{root,drafts,log:s=>logs.push(s),
-    request:async(url,opts)=>{api.push(url.pathname);return request(url,opts);},
     runner:async (prompt,cfg,name,signal,context)=>{
       runs.push({prompt,name,args:context.args});
       const value=await runner(prompt,context,name);
@@ -51,7 +48,7 @@ async function setup(t,{runner,request,direct=false,drafts=false}) {
     }
     assert.fail('Job did not finish.');
   }
-  return {call,start,logs,runs,api,root};
+  return {call,start,logs,runs,root};
 }
 
 test('review requires pixel coverage for both images and requested sections',()=>{
@@ -116,47 +113,6 @@ test('new draft supplies hints to the next read of this root only',async t=>{
   assert.equal(runs.length,3);
 });
 
-test('opt-in REST uses scoped structure and stages PNGs for a single job with explicit MCP retrieval',async t=>{
-  const {start,call,runs,logs,api,root}=await setup(t,{direct:true,
-    request:async (url,opts)=>{
-      if(url.hostname==='api.figma.com'){
-        assert.equal(opts.headers['X-Figma-Token'],'local-read-example');
-        if(url.pathname.endsWith('/nodes'))return Response.json({version:'123',nodes:{
-          [nodeId]:{document:{id:nodeId,name:'Screen',type:'FRAME',children:[{id:'10:6',name:'Title',type:'TEXT'}]}}}});
-        const id=url.searchParams.get('ids');
-        assert.equal(url.searchParams.get('version'),'123');
-        return Response.json({images:{[id]:'https://s3-alpha.figma.com/img/test?signature=private'}});
-      }
-      assert.equal(opts.headers,undefined);
-      return new Response(png);
-    },
-    runner:(prompt,{cwd})=>{
-      assert.deepEqual(readdirSync(cwd).sort(),['reference.png','target.png']);
-      assert.deepEqual(readFileSync(join(cwd,'target.png')),png);
-      assert.equal(statSync(join(cwd,'reference.png')).mode&0o077,0);
-      assert.match(prompt,/target.png/);
-      assert.match(prompt,/reference.png/);
-      assert.match(prompt,/10:6/);
-      assert.doesNotMatch(prompt,/local-read-example|signature=private/);
-      return {...review,referencePixels:'full'};
-    }
-  });
-  const peek=await start('peek',{nodeId});
-  assert.equal(peek.status,'reported_completed');
-  assert.equal(peek.result.report.nodeCount,2);
-  assert.equal(runs.length,0);
-  const job=await start('review',{nodeId,compareId:'10:9'});
-  assert.equal(job.status,'reported_completed');
-  assert.equal(runs.length,1);
-  assert.deepEqual(readdirSync(join(root,'work')),[]);
-  assert.deepEqual(job.result.imageNodes,[nodeId,'10:9']);
-  assert.equal(api.length,6);
-  assert.doesNotMatch(JSON.stringify({job,logs}),/local-read-example|signature=private|iVBORw0K/);
-  const images=await call('stat',{jobId:job.jobId,includeImages:true});
-  assert.equal(images.extra.length,2);
-  assert.deepEqual(images.extra[0],{type:'image',mimeType:'image/png',data:png.toString('base64')});
-});
-
 test('job images expire, respect registration changes, and have strict memory limits',()=>{
   let now=1;
   const c=imageCache(()=>now);
@@ -183,24 +139,35 @@ test('missing root link cannot validate evidence or repeat attempts on blocked s
   assert.deepEqual(job.result.report.checkedSections,['10:3']);
 });
 
-test('complete structure excludes unrelated section IDs before any model or screenshot call',async t=>{
-  const {start,runs,api}=await setup(t,{direct:true,
-    request:()=>Response.json({nodes:{[nodeId]:{document:{id:nodeId,name:'Empty',type:'FRAME',children:[]}}}})});
+test('a section-only follow-up completes coverage only with actual evidence from allowed tools',async t=>{
+  for(const why of [null,'permission','missing_tool','absent','failed']){
+    const {start,runs}=await setup(t,{runner:prompt=>!prompt.includes('Section-only pass') ?
+      {...review,checkedSections:[sections[0]]} :
+      {...review,pixels:'sections',checkedSections:[sections[1]],tools:why==='absent'?['get_screenshot']:review.tools,
+        outcome:why==='failed'?'failed':why?'blocked':'completed',reason:why}});
+    const job=await start('review',{nodeId,sections});
+    assert.equal(runs.length,2);
+    assert.equal(job.status,why?'partial':'reported_completed',JSON.stringify(job.result));
+    assert.equal(job.result.report.pixels,'full');
+    assert.deepEqual(job.result.report.checkedSections,why?[sections[0]]:sections);
+    if(why==='permission')assert.ok(job.result.reasons.includes(why));
+  }
+});
+
+test('a separately returned sibling never satisfies section coverage against a complete parent',async t=>{
   for(const op of ['peek','review']){
+    const {start,runs}=await setup(t,{runner:(_,context)=>{
+      context.collect({stats:{files:2},snapshots:[
+        {tool:'get_metadata',nodeId,summary:'id parent\n10:1 -\n10:2 10:1',truncated:false,sectionIds:['10:2'],nodeCount:2},
+        op==='peek'?{tool:'get_metadata',nodeId:'10:3',summary:'id parent\n10:3 -',truncated:false}:
+          {tool:'get_screenshot',nodeId:'10:3',png}
+      ]});
+      return {...(op==='peek'?response:review),metadata:'summary',reason:'size_limit',checkedSections:sections};
+    }});
     const job=await start(op,{nodeId,sections});
     assert.equal(job.status,'partial');
     assert.ok(job.result.reasons.includes('sections_missing'));
+    assert.deepEqual(job.result.report.checkedSections,['10:2']);
+    assert.equal(runs.length,1);
   }
-  assert.equal(api.length,2);
-  assert.equal(runs.length,0);
-});
-
-test('REST access denial does not cause an alternate agent request or disclose the error body', async t=>{
-  const {start,runs,api}=await setup(t,{direct:true,request:()=>new Response('private-denial',{status:403})});
-  const job=await start('review',{nodeId,sections});
-  assert.equal(job.status,'failed');
-  assert.ok(job.result.reasons.includes('FIGMA_HTTP_403'));
-  assert.doesNotMatch(JSON.stringify(job),/private-denial|local-read-example/);
-  assert.equal(api.length,1);
-  assert.equal(runs.length,0);
 });

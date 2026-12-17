@@ -87,12 +87,12 @@ test('parallel read accepts two scoped jobs, samples overlap, and checks both re
   const calls = [];
   const ids = new Map();
   const rpc = async (method, params) => {
-    if (method === 'initialize') return {serverInfo:{name:'paperclip-figma-bridge',version:'0.4.0'}};
+    if (method === 'initialize') return {serverInfo:{name:'paperclip-figma-bridge',version:'0.4.1'}};
     if (method === 'tools/list') return {tools:(await import('./actions.mjs')).toolList(false)};
     const {name, arguments:args} = params;
     calls.push(name);
     let out;
-    if (name === 'ping') out = {version:'0.4.0',draftMode:false,running:!!ids.size,activeJobs:ids.size,queuedJobs:0,maxConcurrent:2};
+    if (name === 'ping') out = {version:'0.4.1',draftMode:false,running:!!ids.size,activeJobs:ids.size,queuedJobs:0,maxConcurrent:2};
     if (name === 'files') out = {files:[{alias:'test',default:true,writable:false}]};
     if (name === 'assets') out = {assets:[]};
     if (name === 'peek') {
@@ -138,6 +138,7 @@ test('inspect passes the same scoped alias and sections to two read-only jobs', 
   assert.deepEqual(events, [['peek', target], ['review', target]]);
   assert.ok(logs.includes('activeJobs 0 · queuedJobs 0'));
   assert.match(logs.join(' '), /pixels=full/);
+  assert.doesNotMatch(logs.join(' '), /recovery /);
   assert.doesNotMatch(logs.join(' '), /Example|figma.com/);
 });
 
@@ -199,4 +200,32 @@ test('inspect polls queued and running jobs without resubmitting or issuing othe
   assert.deepEqual([...polls.values()], [3,3]);
   assert.deepEqual(sleeps, Array(6).fill(5000));
   assert.deepEqual(events.map(([op])=>op), ['peek','review']);
+});
+
+test('inspect prints only valid recovery counts on completed and partial reads', async t => {
+  const {rpc, events} = await setup(t);
+  const logs = [];
+  const observed = async (method, params) => {
+    const reply = await rpc(method, params);
+    if (params?.name !== 'stat') return reply;
+    const job = JSON.parse(reply.content[0].text);
+    if (!job.result) return reply;
+    if (job.operation === 'peek') {
+      job.result.recovery = {matched:3,files:2,metadata:2,images:0,viewed:0,rejected:1,hidden:99};
+    } else {
+      job.status = 'partial';
+      job.result = {ok:false,partial:true,report:{pixels:'sections',outcome:'partial'},
+        recovery:{matched:1,files:1,metadata:'hidden',images:1,viewed:-1,rejected:0.5}};
+    }
+    return {content:[{text:JSON.stringify(job)}]};
+  };
+  await assert.rejects(verifyCli(observed, ['--inspect','test','4:2'], {
+    log:line=>logs.push(line), sleep:async()=>{}
+  }), /incomplete/);
+  assert.deepEqual(events.map(([op])=>op), ['peek','review']);
+  const lines = logs.filter(line=>line.includes('recovery '));
+  assert.equal(lines.length,2);
+  assert.match(lines[0], /^peek · reported_completed .*recovery matched=3 files=2 metadata=2 images=0 viewed=0 rejected=1/);
+  assert.match(lines[1], /^review · partial .*recovery matched=1 files=1 images=1 ·/);
+  assert.doesNotMatch(lines.join(' '), /hidden|viewed=-1|rejected=0\.5|Inspection reported completed/);
 });
