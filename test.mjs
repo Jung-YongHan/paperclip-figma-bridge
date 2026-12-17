@@ -61,7 +61,7 @@ test('MCP handshake, notification, stateless transport and short tool names', as
   assert.equal(init.body.result.protocolVersion,'2025-06-18');
   assert.equal((await rpc('notifications/initialized',{}, {id:null})).status,202);
   const list = (await rpc('tools/list')).body.result.tools;
-  assert.deepEqual(list.map(x=>x.name),['ping','files','assets','who','peek','review','handoff','stat']);
+  assert.deepEqual(list.map(x=>x.name),['ping','files','assets','who','peek','review','handoff','stat','jobs']);
   assert.ok(list.every(x=>x.name.length < 10));
   assert.equal((await rpc('ping',{}, {verb:'GET'})).status,405);
 });
@@ -82,16 +82,26 @@ test('jobs are asynchronous, queryable and read-only by default', async t => {
   const {call,calls,release} = await fixture(t,{hold:true});
   const job = await call('who');
   assert.equal(job.value.status,'running');
+  const snapshot=await call('jobs',{limit:1,offset:0});
+  assert.equal(snapshot.isError,false);
+  assert.equal(snapshot.value.items[0].jobId,job.value.jobId);
+  assert.equal(snapshot.value.items[0].status,'running');
+  assert.equal(snapshot.value.limit,1);
+  assert.equal((await call('jobs',{limit:101})).isError,true);
   assert.equal((await call('stat',{jobId:job.value.jobId})).value.status,'running');
   assert.equal((await call('stat',{jobId:job.value.jobId})).value.operation,'who');
   assert.equal(calls.length,1);
   release();
   await sleep(25);
   assert.equal((await call('stat',{jobId:job.value.jobId})).value.status,'reported_completed');
+  assert.deepEqual((await call('jobs')).value.items,[]);
+  assert.equal(calls.length,1);
 });
 test('explicit draft mode supports only bounded design arguments and configured file', async t => {
   const {call,calls,rpc,config} = await fixture(t,{drafts:true});
-  assert.ok((await rpc('tools/list')).body.result.tools.some(x => x.name === 'draft'));
+  const tools=(await rpc('tools/list')).body.result.tools;
+  assert.equal(tools.length,18);
+  assert.ok(tools.some(x => x.name === 'draft'));
   assert.equal((await call('draft',{title:'bad',width:390,height:844,brief:'https://example.com'})).isError,true);
   assert.equal((await call('draft',{title:'bad',width:99999,height:844,brief:'mobile screen'})).isError,true);
   assert.equal((await call('draft',{title:'bad',width:390,height:844,brief:'screen',fileUrl:'https://www.figma.com/design/other'})).isError,true);
@@ -102,6 +112,16 @@ test('explicit draft mode supports only bounded design arguments and configured 
   assert.ok(calls[0].prompt.includes(config.fileUrl));
   assert.ok(calls[0].prompt.includes('exactly ONE new frame'));
   assert.ok(calls[0].prompt.includes('Never edit, move, delete'));
+});
+test('length and section errors are returned before a job is accepted', async t => {
+  const {call,calls}=await fixture(t,{drafts:true});
+  const draft=await call('draft',{title:'private title',width:390,height:844,brief:'x'.repeat(2401)});
+  assert.equal(draft.isError,true);
+  assert.equal(draft.value.error,'draft.brief has 2401 characters. Minimum 1, maximum 2400.');
+  assert.ok((await call('peek',{sections:['12:1']})).isError);
+  assert.ok((await call('review',{nodeId:'12:1',sections:['12:1']})).isError);
+  assert.equal((await call('jobs')).value.total,0);
+  assert.equal(calls.length,0);
 });
 test('prompt uses node only for read-only inspection', () => {
   const p = makePrompt('peek',{nodeId:'123:456'},base);

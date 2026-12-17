@@ -1,13 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { verify,transport } from './verify.mjs';
+import { verify, verifyCli, transport } from './verify.mjs';
+import { probe } from './probe.mjs';
+import { changeFile } from './files.mjs';
 import { createExecutor } from './server.mjs';
 import { mkdtempSync,realpathSync,rmSync } from 'node:fs';
 import { join,resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 
-async function setup(t,{failed,drafts=true}={}){
+async function setup(t,{failed,drafts=true,results={},extraFile=false}={}){
   const root=mkdtempSync(join(realpathSync(tmpdir()),'bridge-live-check-'));
   const socket=createServer();
   await new Promise((res,rej)=>socket.once('error',rej).listen(0,'127.0.0.1',res));
@@ -15,15 +17,20 @@ async function setup(t,{failed,drafts=true}={}){
   await new Promise(res=>socket.close(res));
   const events=[],logs=[];
   const config={version:1,port,token:'c'.repeat(64),agyPath:resolve('stub'),model:'gemini-test',fileUrl:'https://www.figma.com/design/Example1234/Bridge-Design'};
+  if (extraFile) changeFile(root, config, 'add', 'fixture', 'https://www.figma.com/design/Example5678/Fixture');
   const runner=async(prompt,c,name,signal,ctx)=>{
     events.push([name,ctx.args]);
     if(name===failed)return {ok:false,outcomeUnknown:true};
-    return {ok:true,report:{outcome:'completed',figmaUrl:c.fileUrl+'?node-id=4-2',evidence:'mock'}};
+    if (results[name]) return results[name];
+    return {ok:true,report:{outcome:'completed',figmaUrl:c.fileUrl+'?node-id=4-2',evidence:'mock',
+      ...(name === 'review' ? {pixels:'full'} : {})}};
   };
   const server=createExecutor(config,{root,runner,drafts,log:()=>{}});
   await new Promise((r,j)=>server.once('error',j).listen(port,'127.0.0.1',r));
   t.after(async()=>{await server.stopJobs();await new Promise(r=>server.close(r));rmSync(root,{recursive:true,force:true});});
-  return {logs,events,run:(mode,readNode)=>verify(transport(config),mode,{log:x=>logs.push(x),sleep:async()=>{},readNode})};
+  const rpc = transport(config);
+  const opts = {log:x=>logs.push(x),sleep:async ms=>assert.ok(ms >= 5000)};
+  return {logs, events, rpc, run:(...argv)=>verifyCli(rpc, argv, opts)};
 }
 test('scoped verification requests only one small node, with no page walk or fallback',async t=>{
   const {run,events}=await setup(t);
@@ -52,7 +59,7 @@ test('local check needs no agent, setup read check performs only identity and te
   assert.deepEqual(events,[]);
   await run('--read');
   assert.deepEqual(events,[['who',{}],['peek',{file:'test'}]]);
-  assert.ok(logs[0].includes('tools 17'));
+  assert.ok(logs[0].includes('tools 18'));
   assert.ok(!JSON.stringify(logs).includes('Example1234'));
 });
 test('opt-in smoke check writes exactly one wire to test and inspects that ID twice',async t=>{
@@ -68,8 +75,9 @@ test('uncertain result is never retried',async t=>{
   assert.equal(events.length,1);
 });
 test('read-only service and unknown flags cannot start the write test',async t=>{
-  const {run,events}=await setup(t,{drafts:false});
+  const {run,events,logs}=await setup(t,{drafts:false});
   await run('');
+  assert.ok(logs[0].includes('tools 9'));
   await assert.rejects(run('--test-write'));
   await assert.rejects(run('--unsafe'));
   assert.equal(events.length,0);
@@ -79,12 +87,12 @@ test('parallel read accepts two scoped jobs, samples overlap, and checks both re
   const calls = [];
   const ids = new Map();
   const rpc = async (method, params) => {
-    if (method === 'initialize') return {serverInfo:{name:'paperclip-figma-bridge',version:'0.3.1'}};
+    if (method === 'initialize') return {serverInfo:{name:'paperclip-figma-bridge',version:'0.4.0'}};
     if (method === 'tools/list') return {tools:(await import('./actions.mjs')).toolList(false)};
     const {name, arguments:args} = params;
     calls.push(name);
     let out;
-    if (name === 'ping') out = {version:'0.3.1',draftMode:false,running:!!ids.size,activeJobs:ids.size,queuedJobs:0,maxConcurrent:2};
+    if (name === 'ping') out = {version:'0.4.0',draftMode:false,running:!!ids.size,activeJobs:ids.size,queuedJobs:0,maxConcurrent:2};
     if (name === 'files') out = {files:[{alias:'test',default:true,writable:false}]};
     if (name === 'assets') out = {assets:[]};
     if (name === 'peek') {
@@ -105,4 +113,90 @@ test('parallel read accepts two scoped jobs, samples overlap, and checks both re
   assert.deepEqual([...ids.values()],['4:2','4:3']);
   assert.equal(calls.filter(n=>n==='stat').length,2);
   assert.ok(logs.some(x=>x.includes('activeJobs 2')));
+});
+
+test('probe --call jobs is local and supports snapshots with optional paging', async t => {
+  const { rpc, events } = await setup(t);
+  for (const args of [[], ['{"limit":2,"offset":3}']]) {
+    const lines = [];
+    await probe(rpc, ['--call', 'jobs', ...args], {
+      log:(...values)=>lines.push(values), sleep:()=>assert.fail('jobs is not asynchronous')
+    });
+    assert.deepEqual(JSON.parse(lines.at(-1)[0]), {
+      activeJobs:0, queuedJobs:0, total:0, offset:args.length ? 3 : 0,
+      limit:args.length ? 2 : 50, items:[], nextOffset:null
+    });
+  }
+  assert.deepEqual(events, []);
+});
+
+test('inspect passes the same scoped alias and sections to two read-only jobs', async t => {
+  const {run, events, logs} = await setup(t, {extraFile:true, drafts:false});
+  const sections = ['4:3','4:21','4:42'];
+  await run('--inspect', 'fixture', '4:2', ...sections);
+  const target = {file:'fixture', nodeId:'4:2', sections};
+  assert.deepEqual(events, [['peek', target], ['review', target]]);
+  assert.ok(logs.includes('activeJobs 0 · queuedJobs 0'));
+  assert.match(logs.join(' '), /pixels=full/);
+  assert.doesNotMatch(logs.join(' '), /Example|figma.com/);
+});
+
+test('inspect excludes empty sections and rejects malformed or unknown targets before submission', async t => {
+  const {run, events} = await setup(t);
+  for (const args of [[], ['test'], ['other','4:2'], ['Test','4:2'], ['test','4-2'], ['test','4:2','4:2'],
+     ['test','4:2','4:3','4:3'], ['test','4:2','--test-write'],
+     ['test','4:2',...Array.from({length:13}, (_, i) => '5:' + i)]])
+    await assert.rejects(run('--inspect', ...args));
+  assert.deepEqual(events, []);
+  await run('--inspect', 'test', '4:2');
+  const target = {file:'test', nodeId:'4:2'};
+  assert.deepEqual(events, [['peek',target],['review',target]]);
+});
+
+test('partial and failed inspections preserve useful evidence without leaking credentials or retrying', async t => {
+  const {run, events, logs} = await setup(t, {results:{
+    peek:{ok:false, partial:true, reasons:['metadata_truncated', 'size_limit'], report:{
+      outcome:'partial', metadata:'summary', sectionIds:['4:3','4:4'], evidence:'2 layers · Example1234 · figd_hidden · user@example.com',
+      figmaUrl:'https://www.figma.com/design/Example1234/Frame?node-id=4-2', checkedSections:['4:3']}},
+    review:{ok:false, message:'Image unavailable. Bearer hidden', report:{
+      outcome:'blocked', pixels:'none', evidence:'No PNG https://example.com/?signature=hidden /tmp/hidden '+ 'c'.repeat(64)}}
+  }});
+  await assert.rejects(run('--inspect','test','4:2','4:3'), /incomplete/);
+  assert.deepEqual(events.map(([op])=>op), ['peek','review']);
+  const text = logs.join(' ');
+  for (const token of ['partial','metadata_truncated','size_limit','2 layers','metadata=summary','sectionIds=[4:3, 4:4]','checkedSections=[4:3]',
+    'failed','blocked','pixels=none','Image unavailable','No PNG']) assert.ok(text.includes(token), token);
+  assert.doesNotMatch(text, /Example1234|example.com|hidden|c{64}|Inspection reported completed/);
+});
+
+test('inspection requires the reported node and full pixels for a completed review', async t => {
+  const {run,events} = await setup(t, {results:{
+    review:{ok:true, report:{outcome:'completed', pixels:'sections', evidence:'only sections',
+      figmaUrl:'https://www.figma.com/design/Example1234/Frame?node-id=4-2'}}
+  }});
+  await assert.rejects(run('--inspect','test','4:2'), /incomplete/);
+  await assert.rejects(run('--inspect','test','9:1'), /ID/);
+  assert.deepEqual(events.map(([op])=>op), ['peek','review','peek']);
+});
+
+test('inspect polls queued and running jobs without resubmitting or issuing other reads', async t => {
+  const {rpc,events} = await setup(t);
+  const polls = new Map(), sleeps = [];
+  const withQueue = async (method, params) => {
+    if (params?.name === 'stat') {
+      const {jobId} = params.arguments;
+      const count = polls.get(jobId) || 0;
+      polls.set(jobId, count + 1);
+      if (count < 2) {
+        const operation = events.at(-1)[0];
+        const status = count === 0 ? 'queued' : 'running';
+        return {content:[{text:JSON.stringify({jobId, operation, status})}]};
+      }
+    }
+    return rpc(method, params);
+  };
+  await verifyCli(withQueue, ['--inspect','test','4:2'], {log:()=>{}, sleep:async ms=>sleeps.push(ms)});
+  assert.deepEqual([...polls.values()], [3,3]);
+  assert.deepEqual(sleeps, Array(6).fill(5000));
+  assert.deepEqual(events.map(([op])=>op), ['peek','review']);
 });

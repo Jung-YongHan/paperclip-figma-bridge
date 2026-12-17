@@ -1,9 +1,10 @@
 // Standalone Plugin API functions. Sent as source to Figma MCP's use_figma.
 // https://developers.figma.com/docs/figma-mcp-server/write-to-canvas/
-// No function may depend on Node globals, imports, or module-scope bindings.
+// Only the three serialized functions must be independent of module bindings.
 export function makeRecipe(name, args) {
   const fn = name === 'proto' ? proto : name === 'tokens' ? tokens : name === 'flow' ? flow : null;
   if (!fn) throw new Error('Unknown Figma recipe');
+  if (name === 'flow') args = planFlow(args);
   // Encode the validated input as a string literal, never as executable JS.
   const data = JSON.stringify(JSON.stringify(args)).replace(/[\u2028\u2029`<>]/g,
     c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
@@ -157,91 +158,246 @@ async function tokens({ collection, colors = [], spacing = [], textStyles = [] }
     reused: variables.concat(textStyles).filter(v => v.existing).length };
 }
 
-// Editable cards and vector routes on the current Design page. Routes are
-// ordinary paths, not FigJam-only connectors or live prototype interactions.
-async function flow({ title, steps, edges = [] }) {
-  const order = new Map(steps.map((s,i) => [s.id, i + 1]));
-  if (!order.size || order.size !== steps.length ||
-      edges.some(e => !order.has(e.from) || !order.has(e.to))) throw Error('Invalid flow graph');
+// Plan in the bridge, before serializing. Send only the geometry and text
+// needed by use_figma. Row heights depend on Figma's actual font metrics.
+function planFlow({ title, steps = [], edges = [] }) {
+  const index = new Map(steps.map((s,i) => [s.id, i]));
+  if (!index.size || index.size !== steps.length ||
+      edges.some(e => !index.has(e.from) || !index.has(e.to))) return null;
+  const nodes = steps.map(s => ({
+    ...s, kind: s.kind || 'step', incoming: [], outgoing: [], row: 0, col: 0, depth: 1
+  }));
+  const links = edges.map(e => {
+    const a = nodes[index.get(e.from)], b = nodes[index.get(e.to)];
+    const link = { a, b, kind: e.kind, label: e.label || '' };
+    a.outgoing.push(link);
+    b.incoming.push(link);
+    return link;
+  });
+  // Break cycles only for ranking. Keep every arrow, including explicit returns.
+  function visit(node) {
+    if (node.mark) return;
+    node.mark = 1;
+    for (const e of node.outgoing) {
+      if (e.b.mark === 1) e.kind = 'return';
+      if (e.kind !== 'return') visit(e.b);
+    }
+    node.mark = 2;
+    node.next = node.outgoing.filter(e => e.kind !== 'return');
+    node.depth += Math.max(0, ...node.next.map(e => e.b.depth));
+  }
+  nodes.filter(n => n.kind === 'start' || n.incoming.every(e => e.kind === 'return')).forEach(visit);
+  nodes.forEach(visit);
+  for (const n of nodes) {
+    n.prev = n.incoming.filter(e => e.kind !== 'return');
+    // Keep the longer ordinary branch on the main path. Prefer the side
+    // column for exceptions and for short detours that immediately return.
+    const priority = e => e.kind === 'exception' || e.b.kind === 'exception' ? -1 :
+      !e.b.next.length && e.b.outgoing.some(r => r.b === n) ? 0 : e.b.depth;
+    n.main = n.next.slice().sort((a,b) => priority(b) - priority(a))[0]?.b;
+  }
+  const pending = new Set(nodes), rows = [];
+  while (pending.size) {
+    const ready = [...pending].filter(n => n.prev.every(e => !pending.has(e.a)));
+    for (const n of ready) {
+      const parents = n.prev.map(e => e.a);
+      n.row = parents.length ? Math.max(...parents.map(p => p.row + 1)) : rows.length;
+      n.col = Number(n.kind === 'exception' || (parents.length > 0 &&
+        !n.prev.some(e => !e.a.col && e.a.main === n && e.kind !== 'exception')));
+      while (rows[n.row]?.[n.col]) n.row++;
+      (rows[n.row] ||= [])[n.col] = n;
+      pending.delete(n);
+    }
+  }
+  // A straight run uses no gutter. All other paths use a single vertical
+  // lane outside the cards. Distinct ports avoid shared horizontal segments.
+  const ports = rows.map(() => []), direct = new Set();
+  for (const e of links) {
+    const { a, b } = e;
+    e.kind ||= b.kind === 'exception' ? 'exception' : 'forward';
+    if (a.col === b.col && b.row === a.row + 1 && !direct.has(a) && e.kind !== 'return') {
+      direct.add(a);
+      continue;
+    }
+    ports[a.row].push({ e, key: 'y0' });
+    ports[b.row].push({ e, key: 'y1' });
+  }
+  // Upper connections get the upper ports even if the edges arrive out of order.
+  const oppositeRow = ({e,key}) => (key === 'y0' ? e.b : e.a).row;
+  for (const list of ports) {
+    list.sort((a,b) => oppositeRow(a)-oppositeRow(b));
+    list.forEach(({e,key}, i) => { e[key] = (2*i + 1 - list.length)*9; });
+  }
+  // In each gutter use abstract x,y values (only ordering matters). Minimize
+  // crossings first, then reuse lanes for disjoint spans. Outer gutters
+  // provide an alternative to cutting across another branch or return.
+  const gutters = [[], [], []];
+  const between = (x,a,b) => Math.min(a,b) <= x && x <= Math.max(a,b);
+  for (const e of links.filter(e => e.y0 !== undefined)
+    .sort((a,b) => Math.abs(a.a.row-a.b.row) - Math.abs(b.a.row-b.b.row))) {
+    const { a, b } = e;
+    const y = a.row * 10000 + e.y0, end = b.row * 10000 + e.y1;
+    const choices = a.col !== b.col ? [1] : a.col ? [2,1] : [0,1];
+    let best;
+    for (const g of choices) {
+      const routes = gutters[g];
+      const startX = a.col < g ? -100 : 100, endX = b.col < g ? -100 : 100;
+      const lanes = new Set(routes.map(r => r.x));
+      for (let x = -lanes.size - 1; x <= lanes.size + 1; x++) {
+        let cost = (lanes.has(x) ? 0 : 10) + Math.abs(x) + (g === choices[0] ? 0 : 2);
+        for (const r of routes) {
+          if (r.x === x && Math.max(Math.min(y,end), Math.min(r.y,r.end)) <=
+              Math.min(Math.max(y,end), Math.max(r.y,r.end))) { cost = Infinity; break; }
+          if (between(y,r.y,r.end) && between(r.x,startX,x)) cost += 100;
+          if (between(end,r.y,r.end) && between(r.x,endX,x)) cost += 100;
+          if (between(r.y,y,end) && between(x,r.startX,r.x)) cost += 100;
+          if (between(r.end,y,end) && between(x,r.endX,r.x)) cost += 100;
+        }
+        if (!best || cost < best.cost) best = { cost, g, x, startX, endX, y, end };
+      }
+    }
+    gutters[best.g].push(best);
+    e.route = best;
+  }
+  const cardWidth = 360;
+  let width = 32;
+  const columns = [];
+  for (let g = 0; g < 3; g++) {
+    const lanes = [...new Set(gutters[g].map(r => r.x))].sort((a,b) => a-b);
+    for (const r of gutters[g]) r.x = width + 36 + lanes.indexOf(r.x)*20;
+    if (lanes.length) width += 72 + (lanes.length-1)*20;
+    else if (g === 1 && nodes.some(n => n.col)) width += 72;
+    columns.push(width);
+    if (nodes.some(n => n.col === g)) width += cardWidth;
+  }
+  width += 32;
+  return {
+    title, width, cardWidth,
+    steps: nodes.map(n => [n.id, n.label, n.kind, n.row, columns[n.col]]),
+    links: links.map(e => [index.get(e.a.id), index.get(e.b.id), e.label, e.kind,
+      ...(e.route ? [e.route.x, e.y0, e.y1] : [])])
+  };
+}
+
+// All cards, annotations and arrows are native Design layers.
+async function flow(plan) {
+  if (!plan) throw Error('Invalid flow graph');
+  const { title, width, cardWidth: w, steps, links } = plan;
+  const page = figma.currentPage;
+  if (page.children.some(n => n.name === title)) throw Error('Flow name already exists');
+  const left = page.children.reduce((x,n) => {
+    const b = n.absoluteBoundingBox || n;
+    return Math.max(x, b.x + b.width + 120);
+  }, 0);
   const font = { family: 'Noto Sans KR', style: 'Regular' };
   try { await figma.loadFontAsync(font); }
   catch (_) { font.family = 'Inter'; await figma.loadFontAsync(font); }
-  const page = figma.currentPage;
-  const existing = page.children;
-  if (existing.some(n => n.name === title)) throw Error('Flow name already exists');
-  const left = existing.reduce((x, n) => {
-    const bounds = n.absoluteBoundingBox || n;
-    return Math.max(x, bounds.x + bounds.width + 120);
-  }, 0);
-  const ink = { r: 0.12, g: 0.16, b: 0.19 };
-  const accent = { r: 0.64, g: 0.26, b: 0.12 };
-  const cool = { r: 0.08, g: 0.39, b: 0.38 };
-  const paint = color => [{ type: 'SOLID', color }];
-  function label(parent, name, value, x, y, width, size, color) {
+  const palette = {
+    start: [0x11674f,0xe2f6ed], step: [0x20508c,0xeaf3ff],
+    decision: [0x8d5109,0xfff2cf], exception: [0xa62a45,0xffe8ed],
+    end: [0x56429b,0xeeeaff], return: [0x923b83], forward: [0x375573]
+  };
+  const paint = c => [{ type:'SOLID', color:{ r:(c>>16)/255, g:((c>>8)&255)/255, b:(c&255)/255 } }];
+  function text(parent,name,value,x,y,width,size,color) {
     const n = figma.createText();
     parent.appendChild(n);
-    n.name = name;
     n.fontName = font;
     n.fontSize = size;
-    n.lineHeight = { unit: 'PIXELS', value: Math.round(size * 1.5) };
+    n.lineHeight = { unit:'PIXELS', value:Math.round(size*1.4) };
+    n.textAlignHorizontal = 'CENTER';
     n.fills = paint(color);
-    n.resize(width, 24);
+    n.resize(width,24);
     n.textAutoResize = 'HEIGHT';
     n.characters = value;
+    n.name = name;
     n.x = x; n.y = y;
     return n;
   }
   const board = figma.createFrame();
-  const stepIds = [], edgeIds = [];
   try {
     board.name = title;
     board.x = left; board.y = 0;
-    board.fills = paint({ r: 0.98, g: 0.97, b: 0.95 });
+    board.fills = paint(0xfafcfe);
     board.cornerRadius = 24;
-    const width = 496 + edges.length * 24;
-    const heading = label(board, 'Flow title', title, 40, 32, width - 80, 26, ink);
-    let y = 64 + heading.height;
-    for (const step of steps) {
-      const card = figma.createFrame();
-      board.appendChild(card);
-      card.name = step.id + ' / ' + step.label;
-      card.x = 40; card.y = y;
-      card.fills = paint({ r: 1, g: 1, b: 1 });
-      card.cornerRadius = 16;
-      const no = label(card, 'Step number', String(order.get(step.id)), 20, 18, 42, 18, accent);
-      const name = label(card, 'Step label', step.label, 68, 18, 310, 18, ink);
-      let h = 24 + Math.max(name.height, no.height);
-      for (const e of edges.filter(e => e.to === step.id)) {
-        const n = label(card, 'Incoming', '←  ' + order.get(e.from), 68, h, 310, 13, cool);
-        e.end = y + h + n.height / 2;
-        h += n.height + 4;
+    let y = 42 + text(board,'Flow title',title,32,26,width-64,25,0x192c45).height;
+    const keys = ['start','step','decision','exception','end','return'];
+    const names = /[가-힣]/.test(title+steps.map(s=>s[1]).join(''))
+      ? ['시작','단계','조건','예외','종료','복귀'] : ['Start','Step','Decision','Exception','End','Return'];
+    const count = width >= 580 ? 6 : 3, unit = (width-48)/count;
+    keys.forEach((k,i) => text(board,'Legend / '+k,'●  '+names[i],
+      24+i%count*unit,y+Math.floor(i/count)*26,unit,13,palette[k][0]));
+    y += 26*6/count+28;
+    const rows = [], cards = steps.map(([id,label,kind,row,x],i) => {
+      const c = figma.createFrame();
+      board.appendChild(c);
+      c.name = id+' / '+label;
+      c.x = x;
+      const [ink,fill] = palette[kind], diamond = kind === 'decision';
+      c.fills = diamond ? [] : paint(fill);
+      c.clipsContent = false;
+      const shape = diamond ? figma.createVector() : c;
+      if (diamond) {
+        c.appendChild(shape);
+        shape.name = 'Decision';
+        shape.fills = paint(fill);
       }
-      for (const e of edges.filter(e => e.from === step.id)) {
-        const text = (e.label ? e.label + '   ' : '') + '→  ' + order.get(e.to);
-        const n = label(card, 'Outgoing', text, 68, h, 310, 14, accent);
-        e.start = y + h + n.height / 2;
-        h += n.height + 4;
+      shape.strokes = paint(ink);
+      const pad = diamond ? 90 : 18;
+      let h = 0, radius = 0;
+      function add(name,value,size,color) {
+        h += text(c,name,value,pad,h,w-pad*2,size,color).height+4;
       }
-      card.resize(400, h + 14);
-      y += card.height + 20;
-      stepIds.push({ id: step.id, nodeId: card.id });
+      add('Step number',String(i+1).padStart(2,'0'),14,ink);
+      add('Step label',label,18,0x192c45);
+      for (const [a,b,caption,type,lane,p,q] of links) {
+        if (a === i && caption) add('Outgoing',caption+'  →  '+String(b+1).padStart(2,'0'),14,palette[type][0]);
+        if (lane && a === i) radius = Math.max(radius,Math.abs(p));
+        if (lane && b === i) radius = Math.max(radius,Math.abs(q));
+      }
+      h -= 4;
+      const height = Math.max(2*radius + 42, diamond ? h*2+32 : h+34);
+      c.resize(w,height);
+      if (!diamond) c.cornerRadius = kind === 'start' || kind === 'end' ? Math.min(60,height/2-radius) : 14;
+      for (const n of c.children) if (n.type === 'TEXT') n.y += (height-h)/2;
+      if (diamond) {
+        shape.vectorPaths = [{windingRule:'NONZERO',data:'M 0 '+height/2+' L '+w/2+' 0 L '+w+' '+height/2+' L '+w/2+' '+height+' Z'}];
+        shape.x = 0; shape.y = 0;
+      }
+      (rows[row] || (rows[row]=[])).push(c);
+      return c;
+    });
+    for (const row of rows) {
+      const height = Math.max(...row.map(c=>c.height));
+      for (const c of row) c.y = y+(height-c.height)/2;
+      y += height+56;
     }
-    board.resize(width, y + 20);
-    edges.forEach((e, i) => {
+    board.resize(width,y-20);
+    function port(i,lane,offset) {
+      const c = cards[i], side = lane < c.x ? -1 : 1;
+      const shrink = steps[i][2] === 'decision' ? w*Math.abs(offset)/c.height : 0;
+      return [c.x+w/2+side*(w/2-shrink), c.y+c.height/2+offset];
+    }
+    const edgeIds = links.map(([a,b,caption,type,lane,p,q]) => {
+      const s = cards[a], t = cards[b];
+      const start = lane ? port(a,lane,p) : [s.x+w/2,s.y+s.height];
+      const [x,y] = lane ? port(b,lane,q) : [t.x+w/2,t.y];
+      const dx = lane ? Math.sign(x-lane) : 0, dy = lane ? 0 : 1;
+      const path = lane ? [start,[lane,start[1]],[lane,y],[x,y]] : [start,[x,y]];
+      const head = [[x-9*dx-5*dy,y-9*dy-5*dx],[x,y],[x-9*dx+5*dy,y-9*dy+5*dx]];
+      const all = path.concat(head);
+      const u = Math.min(...all.map(p=>p[0])), v = Math.min(...all.map(p=>p[1]));
+      const draw = pts => pts.map(([a,b],i)=>(i?'L ':'M ')+(a-u)+' '+(b-v)).join(' ');
       const line = figma.createVector();
       board.appendChild(line);
-      line.name = e.from + ' → ' + e.to;
-      const y0 = Math.min(e.start, e.end - 5);
-      const a = e.start - y0, b = e.end - y0, lane = 28 + 24 * i;
-      line.vectorPaths = [{ windingRule: 'NONE', data:
-        'M 0 ' + a + ' L ' + lane + ' ' + a + ' L ' + lane + ' ' + b +
-        ' L 0 ' + b + ' M 7 ' + (b-5) + ' L 0 ' + b + ' L 7 ' + (b+5) }];
+      line.name = steps[a][0]+' → '+steps[b][0]+(caption?' / '+caption:'');
+      line.vectorPaths = [{windingRule:'NONE',data:draw(path)+' '+draw(head)}];
       line.fills = [];
-      line.strokes = paint(e.start < e.end ? cool : accent);
+      line.strokes = paint(palette[type][0]);
       line.strokeWeight = 2;
-      line.x = 440; line.y = y0;
-      edgeIds.push(line.id);
+      line.x = u; line.y = v;
+      return line.id;
     });
+    const stepIds = steps.map(([id],i)=>({id,nodeId:cards[i].id}));
     return { nodeId: board.id, stepIds, edgeIds };
   } catch (err) {
     board.remove();

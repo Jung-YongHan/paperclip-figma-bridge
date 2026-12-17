@@ -15,7 +15,7 @@ const response=(overrides,op='draft',args={})=>parseReport(wrap({...good,...over
 const fn=Object.getPrototypeOf(async function(){}).constructor;
 
 test('every tool has a strict input object and local alias guard',()=>{
-  assert.equal(toolList(true).length,17);
+  assert.equal(toolList(true).length,18);
   for(const t of toolList(true)){
     assert.equal(t.inputSchema.additionalProperties,false);
     assert.throws(()=>validate(t.name,{script:'x'},true));
@@ -81,7 +81,7 @@ test('review and handoff require rendered evidence, redact links, token and emai
   const a={nodeId:'4:2'};
   for(const op of ['review','handoff']){
     assert.equal(response({tools:['get_design_context']},op,a).ok,false);
-    const r=response({tools:['get_design_context','mcp__figma__get_screenshot'],
+    const r=response({pixels:'full',metadata:'complete',tools:['get_design_context','mcp__figma__get_screenshot'],
       evidence:'확인 '+config.token+' person@example.com https://x.com/a?t=token123 Bearer abc123'},op,a);
     assert.equal(r.ok,true);assert.doesNotMatch(r.report.evidence,/eeeeee|@|token123|abc123/);
     assert.equal(r.verification,'agent-reported; verify in Figma');
@@ -105,7 +105,8 @@ test('real child process handles successful JSON, zero-exit permission refusals 
 });
 test('a targeted metadata request needs a link for the exact node', () => {
   const a = {nodeId:'4:2'};
-  const fields = {tools:['get_metadata']};
+  const fields = {tools:['get_metadata'],metadata:'complete'};
+  assert.equal(response({tools:['get_metadata']},'peek',a).ok,false);
   assert.equal(response(fields,'peek',a).ok,true);
   assert.equal(response({...fields,figmaUrl:null},'peek',a).ok,false);
   assert.equal(response(fields,'peek',{nodeId:'4:3'}).ok,false);

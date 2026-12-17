@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { createExecutor, serverOptions } from './server.mjs';
+import { createQueue } from './queue.mjs';
 import { canonicalUrl, changeFile } from './files.mjs';
 
 const fixtureUrl = key => canonicalUrl('https://www.figma.com/design/' + key + '/Example');
@@ -306,4 +307,111 @@ test('zero waiting capacity rejects conflicts but admits unrelated work immediat
   assert.equal((await call('peek',{file:'other'})).status,'running');
   await call('who',{},true);
   await counts(2,0);
+});
+
+test('jobs returns independent live pages with absolute queue positions and no private data', async t => {
+  const hold = Promise.withResolvers();
+  const queue = createQueue({
+    log() {},
+    execute: ({ job }) => {
+      job.internalHint = 'private runner data';
+      return hold.promise;
+    }
+  });
+  t.after(async () => {
+    hold.resolve({ ok: true });
+    await queue.stop();
+  });
+  const request = {
+    name: 'wire', args: { file: 'test', ...screen }, key: fixtureUrl('FileOne1'),
+    write: true, digest: 'private-digest'
+  };
+  const first = queue.submit(request);
+  const pending = Array.from({ length: 3 }, () => queue.submit(request));
+  const account = queue.submit({ name: 'who', key: null, args: {}, write: false });
+  await nextTurn();
+  const page = queue.jobs({ limit: 3 });
+  assert.deepEqual(page, {
+    activeJobs: 2, queuedJobs: 3, total: 5, offset: 0, limit: 3, nextOffset: 3,
+    items: [
+      { jobId: first.jobId, operation: 'wire', status: 'running', file: 'test',
+        submittedAt: first.submittedAt, startedAt: first.startedAt },
+      { jobId: account.jobId, operation: 'who', status: 'running',
+        submittedAt: account.submittedAt, startedAt: account.startedAt },
+      { jobId: pending[0].jobId, operation: 'wire', status: 'queued', file: 'test',
+        submittedAt: pending[0].submittedAt, queuePosition: 1 }
+    ]
+  });
+  const tail = queue.jobs({ offset: page.nextOffset });
+  assert.equal(tail.limit, 50);
+  assert.equal(tail.nextOffset, null);
+  assert.deepEqual(tail.items.map(j => [j.jobId, j.queuePosition]),
+    [[pending[1].jobId, 2], [pending[2].jobId, 3]]);
+  page.items[0].status = 'tampered';
+  page.items[2].file = 'other';
+  assert.equal(queue.stat(first.jobId).status, 'running');
+  assert.equal(queue.stat(pending[0].jobId).file, 'test');
+  assert.deepEqual(queue.jobs({ offset: Number.MAX_SAFE_INTEGER }).items, []);
+  assert.equal(queue.jobs({ offset: 5 }).nextOffset, null);
+  hold.resolve({ ok: true });
+  await nextTurn();
+  assert.equal(queue.stat(pending[2].jobId).status, 'reported_completed');
+  assert.deepEqual(queue.jobs(), {
+    activeJobs: 0, queuedJobs: 0, total: 0, offset: 0, limit: 50, items: [], nextOffset: null
+  });
+});
+
+test('jobs validates page boundaries and caps each response even for large queues', async t => {
+  const queue = createQueue({ maxQueued: 101, log() {}, execute: async () => ({ ok: true }) });
+  t.after(() => queue.stop());
+  for (const offset of [-1, 0.1, '1', null, Number.MAX_SAFE_INTEGER + 1])
+    assert.throws(() => queue.jobs({ offset }));
+  for (const limit of [0, -1, 1.1, '1', null, 101])
+    assert.throws(() => queue.jobs({ limit }));
+  for (let i = 0; i < 102; i++)
+    queue.submit({ name: 'wire', args: {}, key: 'a', write: true });
+  assert.equal(queue.jobs().items.length, 50);
+  const page = queue.jobs({ limit: 100 });
+  assert.equal(page.items.length, 100);
+  assert.equal(page.nextOffset, 100);
+  const last = queue.jobs({ offset: 101, limit: 1 });
+  assert.equal(last.items[0].queuePosition, 101);
+  assert.equal(last.nextOffset, null);
+});
+
+test('only incomplete reads with explicit partial evidence have partial status', async t => {
+  const queue = createQueue({ log() {}, execute: async ({ args }) => args.result });
+  t.after(() => queue.stop());
+  const submit = (write, result) => queue.submit({
+    name: write ? 'wire' : 'review', args: { result }, key: 'a', write
+  });
+  const partial = submit(false, { ok: false, partial: true, report: { evidence: 'Section A' } });
+  const blocked = submit(false, { ok: false, partial: 'true' });
+  const completed = submit(false, { ok: true, partial: true });
+  const failed = submit(true, { ok: false, partial: true });
+  const unknown = submit(true, { ok: false, partial: true, outcomeUnknown: true });
+  const cancelled = submit(true, { ok: true });
+  await nextTurn();
+  assert.deepEqual([partial, blocked, completed, failed, unknown, cancelled].map(j => queue.stat(j.jobId).status),
+    ['partial', 'failed', 'reported_completed', 'failed', 'outcome_unknown', 'cancelled']);
+  assert.equal(queue.stat(partial.jobId).result.report.evidence, 'Section A');
+  assert.equal(queue.stat(cancelled.jobId).startedAt, undefined);
+  assert.equal(new Date(queue.stat(cancelled.jobId).finishedAt).toISOString(), queue.stat(cancelled.jobId).finishedAt);
+  assert.equal(queue.jobs().total, 0);
+});
+
+test('stat consistently reports UTC timestamps and still expires old results', async t => {
+  const queue = createQueue({ log() {}, execute: async () => ({ ok: true }) });
+  t.after(() => queue.stop());
+  const { jobId } = queue.submit({ name: 'peek', args: {}, key: 'a', write: false });
+  await nextTurn();
+  const { submittedAt, startedAt, finishedAt } = queue.stat(jobId);
+  for (const timestamp of [submittedAt, startedAt, finishedAt])
+    assert.equal(new Date(timestamp).toISOString(), timestamp);
+  assert.ok(submittedAt <= startedAt && startedAt <= finishedAt);
+  const expires = Date.parse(finishedAt) + 30 * 60_000;
+  const clock = t.mock.method(Date, 'now', () => expires - 1);
+  assert.equal(queue.stat(jobId).status, 'reported_completed');
+  clock.mock.mockImplementation(() => expires + 1);
+  assert.throws(() => queue.stat(jobId), /expired/);
 });

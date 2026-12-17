@@ -136,6 +136,14 @@ function flowFile() {
   function node(type) {
     const n = {
       type, children: [], id: '1:' + ++i, parent: page,
+      // Approximate the text engine's HEIGHT mode, including wrapped CJK.
+      set characters(s) {
+        this.value = s;
+        if (this.textAutoResize === 'HEIGHT') this.height = this.lineHeight.value *
+          s.split('\n').reduce((sum,line) => sum + Math.max(1,Math.ceil(
+            Array.from(line).length * this.fontSize / this.width)),0);
+      },
+      get characters() { return this.value; },
       remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); },
       appendChild(c) { c.remove(); c.parent = this; this.children.push(c); },
       resize(w,h) { this.width = w; this.height = h; }
@@ -178,4 +186,114 @@ test('flow rejects broken references and cleans up the new board on a render err
   await assert.rejects(run(file, 'flow', graph), /Render failed/);
   assert.equal(file.currentPage.children.length, 1);
   assert.equal(file.currentPage.children[0].name, 'Existing');
+});
+
+// Examine the actual vectorPaths produced by the serialized Plugin API body.
+// The second M starts the arrowhead, which is intentionally diagonal.
+async function checkRoutes(data, allowCrossings = false) {
+  const file = flowFile(), result = await run(file, 'flow', data);
+  const board = file.currentPage.children[1];
+  const cards = result.stepIds.map(s => board.children.find(n => n.id === s.nodeId));
+  const vectors = result.edgeIds.map(id => board.children.find(n => n.id === id));
+  assert.equal(cards.length, data.steps.length);
+  assert.equal(vectors.length, data.edges?.length || 0);
+  for (const c of cards) {
+    assert.ok(c.x >= 0 && c.y >= 0 && c.x+c.width <= board.width && c.y+c.height <= board.height);
+    for (const t of c.children.filter(n => n.type === 'TEXT')) {
+      assert.ok(t.y >= 0 && t.y+t.height <= c.height);
+      assert.ok(t.x >= 0 && t.x+t.width <= c.width);
+    }
+    for (const d of cards) if (c !== d) assert.ok(
+      c.x+c.width <= d.x || d.x+d.width <= c.x || c.y+c.height <= d.y || d.y+d.height <= c.y,
+      'cards overlap');
+  }
+  const segments = [];
+  for (let i = 0; i < vectors.length; i++) {
+    const v = vectors[i];
+    const [line,head] = v.vectorPaths[0].data.split(' M ');
+    assert.match(head, / L .* L /);
+    const points = [...line.matchAll(/[ML] ([^ ]+) ([^ ]+)/g)].map(([,x,y]) => [+x+v.x,+y+v.y]);
+    assert.ok(points.length === 2 || points.length === 4);
+    for (let j = 1; j < points.length; j++) {
+      const [x,y] = points[j-1], [u,w] = points[j];
+      assert.ok((x===u) !== (y===w), 'nonzero orthogonal segment');
+      const l = Math.min(x,u), r = Math.max(x,u), t = Math.min(y,w), b = Math.max(y,w);
+      assert.ok(l >= 0 && r <= board.width && t >= 0 && b <= board.height);
+      for (const [k,c] of cards.entries()) {
+        // Ports on a diamond touch its slanted outline inside its frame.
+        if (data.steps[k].kind === 'decision' &&
+            [data.edges[i].from,data.edges[i].to].includes(data.steps[k].id)) continue;
+        assert.ok(r <= c.x || l >= c.x+c.width || b <= c.y || t >= c.y+c.height,
+          'route through '+c.name);
+      }
+      for (const s of segments) {
+        if (i === s.i || r < s.l || l > s.r || b < s.t || t > s.b) continue;
+        assert.ok((l === r) !== (s.l === s.r), 'overlapping routes');
+        assert.ok(allowCrossings, 'unexpected crossing between '+i+' and '+s.i);
+      }
+      segments.push({i,l,r,t,b});
+    }
+  }
+  return { board, cards, vectors };
+}
+const loop = {
+  title: '신청 조건 확인',
+  steps: ['start','decision','exception','step','step','end'].map((kind,i) => ({
+    kind, id:'n'+i, label:['시작','조건을 충족했나요?','오류 안내','입력','검토','완료'][i]
+  })),
+  edges: [
+    { from:'n0', to:'n1' }, { from:'n1', to:'n2', label:'아니요', kind:'exception' },
+    { from:'n2', to:'n1', label:'재확인', kind:'return' }, { from:'n1', to:'n3', label:'예' },
+    { from:'n3', to:'n4' }, { from:'n4', to:'n5' }, { from:'n5', to:'n0', label:'다시 시작' }
+  ]
+};
+
+test('flow separates a six-step exception loop and seven routes with or without kind hints', async () => {
+  const { board, cards, vectors } = await checkRoutes(loop);
+  assert.equal(board.children.filter(n => n.name.startsWith('Legend / ')).length,6);
+  assert.equal(cards[1].children[0].type,'VECTOR');
+  assert.match(cards[1].children[0].vectorPaths[0].data,/ Z$/);
+  assert.notDeepEqual(vectors[1].strokes, vectors[2].strokes);
+  assert.notDeepEqual(cards[0].fills, cards[5].fills);
+  assert.ok(cards[2].x > cards[1].x + cards[1].width);
+  for (const i of [1,3,4,5]) assert.equal(cards[i].x,cards[0].x);
+  const legacy = item => { const {kind,...rest} = item; return rest; };
+  const old = await checkRoutes({ ...loop, steps:loop.steps.map(legacy), edges:loop.edges.map(legacy) });
+  assert.ok(old.cards[2].x > old.cards[1].x);
+  assert.ok(Buffer.byteLength(makeRecipe('flow',loop)) < 8192);
+});
+
+test('flow handles long labels with font fallback, wrap and dynamic row height', async () => {
+  const long = structuredClone(loop);
+  long.title = '가'.repeat(80);
+  long.steps[1].label = '확인'.repeat(50);
+  long.edges[1].label = '오류'.repeat(24);
+  const {cards} = await checkRoutes(long);
+  const decision = cards[1];
+  assert.ok(decision.height > 500);
+  for (const n of decision.children.filter(n => n.type === 'TEXT')) {
+    assert.ok(n.y >= decision.height/4 && n.y+n.height <= decision.height*3/4);
+  }
+  const file = flowFile();
+  file.loadFontAsync = async f => { if (f.family !== 'Inter') throw Error('No font'); };
+  await run(file,'flow', { title:'One step',steps:[{id:'a', label:'First'}] });
+  assert.equal(file.currentPage.children[1].children[0].fontName.family,'Inter');
+});
+
+test('flow reuses one lane across independent returns and keeps direct paths compact', async () => {
+  const steps = Array.from({length:24},(_,i)=>({id:'s'+i,label:'Step '+i}));
+  const edges = steps.slice(1).map((s,i)=>({from:steps[i].id,to:s.id}));
+  for (let i = 1; i < steps.length; i+=2) edges.push({from:steps[i].id,to:steps[i-1].id});
+  const { board, vectors } = await checkRoutes({title:'Many returns',steps,edges});
+  assert.ok(board.width <= 520);
+  assert.equal(new Set(vectors.slice(23).map(v=>v.x)).size,1);
+  const reverse = {title:'Order',steps:steps.slice(0,5).reverse(),edges:edges.slice(0,4)};
+  const { cards } = await checkRoutes(reverse);
+  for (let i=1;i<cards.length;i++) assert.ok(cards[i].y < cards[i-1].y);
+});
+
+test('flow draws 48 routes with parallel labels without card collisions or shared segments', async () => {
+  const steps = Array.from({length:24},(_,i)=>({id:'s'+i,label:'Step '+i}));
+  const edges = Array.from({length:48},(_,i)=>({from:'s0',to:'s'+(1+i%23),label:'Case '+i}));
+  await checkRoutes({title:'Fan out',steps,edges},true);
 });

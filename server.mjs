@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
-const VERSION = '0.3.1';
+const VERSION = '0.4.0';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 import { toolList, validate, isWrite } from './actions.mjs';
 import { resolveFile, listFiles } from './files.mjs';
@@ -14,6 +14,7 @@ import { listAssets, stageAsset, assetDigest } from './assets.mjs';
 import { makePrompt, parseReport } from './execution.mjs';
 export { makePrompt };
 import { createQueue, queueLimits } from './queue.mjs';
+import { inspector, imageCache } from './inspect.mjs';
 import { parseArgs } from 'node:util';
 const isObj = o => o !== null && typeof o === 'object' && !Array.isArray(o);
 function configOK(c) {
@@ -27,7 +28,7 @@ function configOK(c) {
 }
 export function runAgy(prompt, config, operation, signal, context = {}) {
   return new Promise(resolve => {
-    const timeout = ['who','peek'].includes(operation) ? 120_000 : 360_000;
+    const timeout = operation==='who' || (operation==='peek' && !context.args?.sections) ? 120_000 : 360_000;
     const args = ['-p', prompt, ...(config.model ? ['--model', config.model] : []), '--output-format', 'json',
       '--print-timeout', (timeout / 1000 - 10) + 's', '--mode', 'default', '--sandbox'];
     let child;
@@ -74,7 +75,7 @@ export function runAgy(prompt, config, operation, signal, context = {}) {
 }
 
 export function createExecutor(config, {
-  drafts = false, runner = runAgy, root = ROOT, log = msg => console.log(msg),
+  drafts = false, runner = runAgy, request, root = ROOT, log = msg => console.log(msg),
   maxConcurrent = config.maxConcurrent, maxQueued = config.maxQueued
 } = {}) {
   configOK(config);
@@ -86,6 +87,8 @@ export function createExecutor(config, {
     if (isWrite(name) && !file.write) throw Error('This file is read-only.');
     return file.fileUrl;
   }
+  const media = imageCache();
+  const reads = inspector({root,runner,request,media});
   const queue = createQueue({ maxConcurrent, maxQueued, execute, log });
 
   async function execute({ job, key, args, digest }, signal) {
@@ -102,9 +105,15 @@ export function createExecutor(config, {
       cwd = mkdtempSync(join(work, 'run-'));
       const asset = name === 'place' ? stageAsset(root, args.asset, cwd) : undefined;
       if (asset && asset.sha256 !== digest) throw Error('Image changed while queued.');
+      if(args.nodeId && ['peek','review'].includes(name)){
+        started=true;
+        return await reads.inspect({job,args,cfg,signal,cwd,checkTarget:()=>targetFor(name,args)===key});
+      }
       const prompt = makePrompt(name, args, cfg, asset);
       started = true;
-      return await runner(prompt, cfg, name, signal, { cwd, args });
+      const result = await runner(prompt, cfg, name, signal, { cwd, args });
+      if(result.ok && ['draft','wire'].includes(name))reads.remember(key,result.report);
+      return result;
     } catch (e) {
       if (started) throw e;
       return { ok: false, outcomeUnknown: false, message: e.code ?
@@ -122,7 +131,18 @@ export function createExecutor(config, {
       validate(name, args, drafts);
       if (name === 'ping') return ok({ service: 'Paperclip Figma Bridge', version: VERSION,
         draftMode: drafts, ...queue.counts(), message: 'Local bridge reachable; Figma authentication not checked.' });
-      if (name === 'stat') return ok(queue.stat(args.jobId));
+      if (name === 'stat') {
+        const job=queue.stat(args.jobId);
+        const response=ok(job);
+        if(args.includeImages && job.result?.imageNodes){
+          const key=targetFor(job.operation,{file:job.file});
+          const images=media.get(job.jobId,key);
+          if(!images.length)return ok({...job,imagesUnavailable:true});
+          response.content.push(...images);
+        }
+        return response;
+      }
+      if (name === 'jobs') return ok(queue.jobs(args));
       if (name === 'files') return ok({ files: listFiles(root, config, drafts) });
       if (name === 'assets') return ok({ assets: listAssets(root) });
       const key = targetFor(name, args);
@@ -167,7 +187,7 @@ export function createExecutor(config, {
   server.requestTimeout = 15_000;
   server.headersTimeout = 10_000;
   server.stopJobs = queue.stop;
-  server.on('close', () => { void queue.stop(); });
+  server.on('close', () => { media.clear(); void queue.stop(); });
   return server;
 }
 

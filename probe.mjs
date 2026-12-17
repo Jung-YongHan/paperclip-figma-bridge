@@ -1,54 +1,60 @@
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-const config = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'local.config.json'), 'utf8'));
-const url = 'http://127.0.0.1:' + config.port + '/mcp';
-let next = 1;
-async function rpc(method, params = {}) {
-  const res = await fetch(url, {
-    method: 'POST', redirect: 'error',
-    headers: { Authorization: 'Bearer ' + config.token, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: next++, method, params }),
-    signal: AbortSignal.timeout(10_000)
-  });
-  if (!res.ok) throw new Error('HTTP ' + res.status);
-  const body = await res.json();
-  if (body.error) throw new Error(body.error.message);
-  return body.result;
-}
-async function call(name, args = {}) {
-  const r = await rpc('tools/call', { name, arguments: args });
-  const d = JSON.parse(r.content[0].text);
-  if (r.isError) throw new Error(d.error);
-  return d;
-}
-try {
-  const info = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'local-probe', version: '0.3.1' } });
-  console.log('MCP:', info.serverInfo);
-  console.log('Tools:', (await rpc('tools/list')).tools.map(t => t.name).join(', '));
-  console.log('Ping:', await call('ping'));
-  const [flag,name,json,...extra] = process.argv.slice(2);
-  if(flag) {
-    const op=flag==='--who'?'who':name;
-    if((flag==='--who' && name) || !['--who','--call'].includes(flag) || !op || extra.length)
-      throw Error('Usage: node probe.mjs [--who | --call TOOL [JSON]]');
-    const start = await call(op,json?JSON.parse(json):{});
-    console.log(JSON.stringify(start,null,2));
-    if(start.status && !['queued','running'].includes(start.status) && start.status!=='reported_completed')process.exitCode=1;
-    if(start.jobId && ['queued','running'].includes(start.status) && op!=='stat') {
-      for(let i=0;i<1400;i++){
-        await new Promise(r=>setTimeout(r,5000));
-        const job=await call('stat',{jobId:start.jobId});
-        if(!['queued','running'].includes(job.status)){
-          console.log(JSON.stringify(job,null,2));
-          if(job.status!=='reported_completed')process.exitCode=1;
-          break;
-        }
-        if(i===1399)throw Error('Still running. Check stat before any retry.');
-      }
-    }
+import { setTimeout as wait } from 'node:timers/promises';
+import { diagnostic, Stop, transport, VERSION } from './verify.mjs';
+
+export async function probe(rpc, argv, { log = console.log, sleep = wait } = {}) {
+  async function call(name, args = {}) {
+    const r = await rpc('tools/call', { name, arguments: args });
+    const data = JSON.parse(r.content[0].text);
+    if (r.isError) throw new Stop(diagnostic(data.error || 'MCP request failed.'));
+    return data;
   }
-} catch (err) {
-  console.error('Probe failed:',err instanceof SyntaxError?'Invalid JSON':err.message);
-  process.exitCode=1;
+  function print(data) {
+    const url = data.result?.report?.figmaUrl;
+    log(JSON.stringify(data, (key, value) => {
+      if (typeof value !== 'string' || (key === 'sha256' && op === 'assets')) return value;
+      if (key === 'figmaUrl') {
+        // Keep a useful node reference without printing the private file key.
+        let id;
+        try { id = new URL(value).searchParams.get('node-id')?.replace('-', ':'); } catch {}
+        if (/^\d{1,18}:\d{1,18}$/.test(id)) return '[link] · node ' + id;
+      }
+      return diagnostic(value, url);
+    }, 2));
+  }
+
+  const info = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'local-probe', version: VERSION } });
+  log('MCP:', info.serverInfo);
+  log('Tools:', (await rpc('tools/list')).tools.map(t => t.name).join(', '));
+  log('Ping:', await call('ping'));
+  const [flag, name, json, ...extra] = argv;
+  if (!flag) return;
+  const op = flag === '--who' ? 'who' : name;
+  if ((flag === '--who' && argv.length !== 1) || !['--who','--call'].includes(flag) || !op || extra.length)
+    throw new Stop('Usage: node probe.mjs [--who | --call TOOL [JSON]]');
+  const start = await call(op, json === undefined ? {} : JSON.parse(json));
+  print(start);
+  const pending = job => ['queued','running'].includes(job.status);
+  let job = start;
+  if (start.jobId && pending(job) && op !== 'stat') {
+    for (let i = 0; i < 1400 && pending(job); i++) {
+      await sleep(5000);
+      job = await call('stat', { jobId: start.jobId });
+      if (job.jobId !== start.jobId || job.operation !== op) throw new Stop('Mismatched job ID or operation.');
+    }
+    if (pending(job)) throw new Stop('Still running. Check stat before any retry.');
+    print(job);
+  }
+  if (job.status && !pending(job) && job.status !== 'reported_completed')
+    throw new Stop('Job incomplete. Check the reported evidence before any retry.');
+}
+if (fileURLToPath(import.meta.url) === process.argv[1]) {
+  try {
+    const config = JSON.parse(readFileSync(new URL('./local.config.json', import.meta.url), 'utf8'));
+    await probe(transport(config), process.argv.slice(2));
+  } catch (err) {
+    console.error('Probe failed:', err instanceof Stop ? err.message : err instanceof SyntaxError ? 'Invalid JSON' : 'Check the local MCP service.');
+    process.exitCode = 1;
+  }
 }

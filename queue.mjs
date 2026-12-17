@@ -29,7 +29,7 @@ export function createQueue({ execute, log, ...options }) {
     const cutoff = Date.now() - HISTORY_TTL_MS;
     for (const [id, job] of history) {
       // Map entries are inserted in completion order.
-      if (job.finishedAt >= cutoff && history.size <= historyLimit) break;
+      if (Date.parse(job.finishedAt) >= cutoff && history.size <= historyLimit) break;
       history.delete(id);
     }
   }
@@ -40,7 +40,7 @@ export function createQueue({ execute, log, ...options }) {
     if (status === 'running') job.startedAt = new Date().toISOString();
     if (result) {
       job.result = result;
-      job.finishedAt = Date.now();
+      job.finishedAt = new Date().toISOString();
       history.set(job.jobId, job);
       gc();
     }
@@ -76,7 +76,9 @@ export function createQueue({ execute, log, ...options }) {
     if (stopped && item.write && !result.ok) {
       result = { ...result, outcomeUnknown: true };
     }
-    const status = result.ok ? 'reported_completed' : result.outcomeUnknown ? 'outcome_unknown' : 'failed';
+    const status = result.ok ? 'reported_completed'
+      : !item.write && result.partial === true ? 'partial'
+      : result.outcomeUnknown ? 'outcome_unknown' : 'failed';
     transition(item, status, result);
     if (item.write && status === 'outcome_unknown') {
       cancelWhere(next => next.write && next.key === item.key,
@@ -127,6 +129,37 @@ export function createQueue({ execute, log, ...options }) {
     };
   }
 
+  // Never include the private target key, job arguments or runner output.
+  function summary({ jobId, operation, status, submittedAt, file, startedAt }) {
+    const view = { jobId, operation, status, submittedAt };
+    if (file !== undefined) view.file = file;
+    if (startedAt !== undefined) view.startedAt = startedAt;
+    return view;
+  }
+
+  function jobs({ offset = 0, limit = 50 } = {}) {
+    if (!Number.isSafeInteger(offset) || offset < 0 ||
+        !Number.isSafeInteger(limit) || limit < 1 || limit > 100)
+      throw Error('Use a non-negative integer offset and an integer limit from 1 to 100.');
+    const activeJobs = active.size, queuedJobs = waiting.length;
+    const total = activeJobs + queuedJobs;
+    const items = [];
+    // Each page is a fresh view, in start order followed by queue order.
+    if (offset < activeJobs) {
+      let index = 0;
+      for (const { job } of active) {
+        if (index++ < offset) continue;
+        items.push(summary(job));
+        if (items.length === limit) break;
+      }
+    }
+    for (let i = Math.max(0, offset - activeJobs); i < queuedJobs && items.length < limit; i++) {
+      items.push({ ...summary(waiting[i].job), queuePosition: i + 1 });
+    }
+    const nextOffset = offset + items.length < total ? offset + items.length : null;
+    return { activeJobs, queuedJobs, total, offset, limit, items, nextOffset };
+  }
+
   async function stop() {
     stopped = true;
     for (const item of active) item.controller.abort();
@@ -134,5 +167,5 @@ export function createQueue({ execute, log, ...options }) {
     await Promise.allSettled([...active].map(item => item.done));
   }
 
-  return { submit, stat, counts, stop };
+  return { submit, stat, counts, jobs, stop };
 }

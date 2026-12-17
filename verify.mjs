@@ -1,10 +1,49 @@
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { toolList } from './actions.mjs';
+import { toolList, validate } from './actions.mjs';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 
-class Stop extends Error {}
+export const VERSION = '0.4.0';
+const usage = 'node verify.mjs [--read [NODE_ID] | --parallel-read NODE_A NODE_B | --inspect FILE NODE_ID [SECTION_ID ...] | --test-write]';
+const nodePattern = /^\d{1,18}:\d{1,18}$/;
+export class Stop extends Error {}
+// Report evidence is free-form text. Do not print links, credentials or terminal controls.
+export function diagnostic(text, figmaUrl) {
+  let key;
+  try { key = new URL(figmaUrl).pathname.split('/')[2]; } catch {}
+  if (key && /^[A-Za-z0-9]{6,128}$/.test(key)) text = text.replaceAll(key, '[redacted]');
+  return text.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, ' ')
+    .replace(/(?:https?|file):\/\/\S+/gi, '[link]')
+    .replace(/(?:^|\s)(?:~?\/|[a-z]:\\)\S+/gi, ' [path]')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email]')
+    .replace(/\b(?:Bearer\s+|(?:\w*token|api[_-]?key|secret|password)\s*[=:]\s*)\S+/gi,'[credential]')
+    .replace(/\b(?:figd_|ya29\.|gh[opsru]_|sk-)[\w.-]+|[a-f0-9]{64}/gi,'[credential]');
+}
+
+function nodeOf(report) {
+  try { return new URL(report.figmaUrl).searchParams.get('node-id')?.replace('-', ':'); } catch {}
+}
+
+function diagnostics(name, {status, result}, log) {
+  const report = result?.report;
+  const fields = [status, report?.outcome, result?.message];
+  if (name === 'review' && report?.pixels !== 'full') fields.push('Full screenshot not verified.');
+  if (Array.isArray(result?.reasons)) fields.push(...result.reasons);
+  if (Array.isArray(result?.warnings)) fields.push(...result.warnings);
+  if (Array.isArray(result?.imageNodes)) fields.push('Available PNG nodes ' + result.imageNodes.join(', '));
+  if (['none','sections','full'].includes(report?.pixels)) fields.push('pixels=' + report.pixels);
+  if (['none','summary','complete'].includes(report?.metadata)) fields.push('metadata=' + report.metadata);
+  for (const key of ['sectionIds', 'checkedSections']) {
+    if (!Array.isArray(report?.[key])) continue;
+    const ids = report[key].filter(id => typeof id === 'string' && nodePattern.test(id));
+    fields.push(key + '=[' + ids.join(', ') + ']');
+  }
+  fields.push(report?.evidence);
+  const details = fields.filter(v => typeof v === 'string' && v.length).map(v => diagnostic(v, report?.figmaUrl));
+  log([name, ...new Set(details)].join(' · '));
+}
+
 function check(value,message){if(!value)throw new Stop(message);}
 export function transport(config) {
   let id=0;
@@ -22,18 +61,33 @@ export function transport(config) {
     return data.result;
   };
 }
-export async function verify(rpc,mode='',{log=console.log,sleep=wait,readNode,secondNode}={}){
-  check(['','--read','--parallel-read','--test-write'].includes(mode),'node verify.mjs [--read [NODE_ID] | --parallel-read NODE_A NODE_B | --test-write]');
-  const nodePattern = /^\d{1,18}:\d{1,18}$/;
+export async function verifyCli(rpc, argv, options = {}) {
+  const [mode, first, second, ...sections] = argv;
+  if (mode === '--inspect') return verify(rpc, mode, {...options, file:first, readNode:second, sections});
+  check(!sections.length, usage);
+  return verify(rpc, mode, {...options, readNode:first, secondNode:second});
+}
+
+export async function verify(rpc,mode='',{log=console.log,sleep=wait,readNode,secondNode,file,sections=[]}={}){
+  check(['','--read','--parallel-read','--inspect','--test-write'].includes(mode),usage);
+  let target;
+  if (mode === '--inspect') {
+    check(typeof file === 'string' && Array.isArray(sections) && secondNode === undefined, usage);
+    target = {file, nodeId:readNode, ...(sections.length ? {sections} : {})};
+    try { validate('review', target, false); }
+    catch { throw new Stop('Use a file alias, a target ID and up to 12 distinct section IDs excluding the target.'); }
+  } else check(file === undefined && !sections.length, usage);
   if (mode === '--parallel-read') {
     check([readNode,secondNode].every(n => typeof n === 'string' && nodePattern.test(n)) &&
       readNode !== secondNode, 'Provide two distinct node IDs, for example 12:34 12:35.');
   } else check(secondNode===undefined, 'Unexpected extra argument.');
-  if(mode!=='--parallel-read' && readNode!==undefined)check(mode==='--read'&&typeof readNode==='string'&&/^\d{1,18}:\d{1,18}$/.test(readNode),'Use a node ID such as 12:34.');
+  if(!target && mode!=='--parallel-read' && readNode!==undefined)check(mode==='--read'&&typeof readNode==='string'&&nodePattern.test(readNode),'Use a node ID such as 12:34.');
   async function call(name,args={}){
     const r=await rpc('tools/call',{name,arguments:args});
+    const data=JSON.parse(r.content[0].text);
+    if (r.isError && typeof data.error === 'string') log(name + ' · ' + diagnostic(data.error));
     check(!r.isError,name+' failed. Check existing jobs and access permissions.');
-    return JSON.parse(r.content[0].text);
+    return data;
   }
   async function job(name,args={},started){
     const start=started || await call(name,args);
@@ -45,26 +99,50 @@ export async function verify(rpc,mode='',{log=console.log,sleep=wait,readNode,se
       const r=await call('stat',{jobId});
       check(r.operation===name&&r.jobId===jobId,'Mismatched job ID');
       if(['queued','running'].includes(r.status))continue;
-      check(r.status==='reported_completed'&&r.result?.ok&&r.result?.report?.outcome==='completed',
+      const complete = r.status === 'reported_completed' && r.result?.ok === true &&
+        r.result.partial !== true && r.result.report?.outcome === 'completed' &&
+        (name !== 'review' || r.result.report.pixels === 'full');
+      if (!complete || target) diagnostics(name, r, log);
+      // Inspect both kinds of evidence, even when metadata could only be partially read.
+      if (target) {
+        if (!complete) return null;
+        check(r.file === file && nodeOf(r.result.report) === readNode, 'Mismatched file or node ID.');
+        return r.result.report;
+      }
+      check(complete,
         name+' incomplete. Inspect the job with node probe.mjs --call stat \'{"jobId":"'+jobId+'"}\'. Do not repeat writes.');
       log(name+' · reported_completed');
       return r.result.report;
     }
     throw new Stop(name+' timed out. Check stat and inspect the file first.');
   }
-  const init=await rpc('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'bridge-local-check',version:'0.3.1'}});
+  const init=await rpc('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'bridge-local-check',version:VERSION}});
   const info=await call('ping');
-  check(init.serverInfo?.name==='paperclip-figma-bridge'&&info.version==='0.3.1'&&init.serverInfo.version===info.version,'Expected bridge version 0.3.1.');
+  check(init.serverInfo?.name==='paperclip-figma-bridge'&&info.version===VERSION&&init.serverInfo.version===info.version,'Expected bridge version 0.4.0.');
   const list=(await rpc('tools/list')).tools.map(t=>t.name);
   const expected=toolList(info.draftMode);
-  check(list.length===expected.length&&expected.every(t=>list.includes(t.name)),'Unexpected tools');
+  check(list.length===(info.draftMode ? 18 : 9)&&list.length===expected.length&&expected.every(t=>list.includes(t.name)),'Unexpected tools');
   const {files}=await call('files');
   const test=files.find(f=>f.alias==='test'&&f.default);
   check(test&&test.writable===info.draftMode,'Check the test file settings.');
   const assets=await call('assets');
   check(Array.isArray(assets.assets),'Invalid asset list');
   log('Bridge '+info.version+' · tools '+list.length+' · draftMode '+info.draftMode+' · maxConcurrent '+info.maxConcurrent+' · maxQueued '+info.maxQueued+' · files '+files.length+' · assets '+assets.assets.length);
-  if(!mode)return;
+  if (!mode || target) {
+    const jobs = await call('jobs');
+    check(Number.isSafeInteger(jobs.activeJobs) && jobs.activeJobs >= 0 &&
+      Number.isSafeInteger(jobs.queuedJobs) && jobs.queuedJobs >= 0 &&
+      jobs.total === jobs.activeJobs + jobs.queuedJobs && Array.isArray(jobs.items), 'Invalid jobs snapshot.');
+    log('activeJobs ' + jobs.activeJobs + ' · queuedJobs ' + jobs.queuedJobs);
+    if (!mode) return;
+    check(files.some(f => f.alias === file), 'Unregistered file alias. Check node probe.mjs --call files.');
+    log('Inspect · ' + file + ' · ' + readNode);
+    const metadata = await job('peek', target);
+    const review = await job('review', target);
+    check(metadata && review, 'Inspection incomplete. Check the reported evidence and job IDs.');
+    log('Inspection reported completed · ' + file + ' · ' + readNode);
+    return;
+  }
   check(!info.running,'Wait until existing jobs have finished.');
   if (mode === '--parallel-read') {
     check(info.maxConcurrent >= 2, 'Set --concurrency to 2 or higher to run this test.');
@@ -73,9 +151,9 @@ export async function verify(rpc,mode='',{log=console.log,sleep=wait,readNode,se
     const results = requests.map(async (r, i) => {
       if (r.status === 'rejected') throw r.reason;
       const report = await job('peek', {}, r.value);
-      const actual = new URL(report.figmaUrl).searchParams.get('node-id')?.replace('-',':');
+      const actual = nodeOf(report);
       check(actual === ids[i], 'Mismatched node ID in parallel read.');
-      log('Node ' + actual + ' · ' + report.evidence);
+      log('Node ' + actual + ' · ' + diagnostic(report.evidence, report.figmaUrl));
       return r.value.jobId;
     });
     const done = Promise.allSettled(results);
@@ -91,10 +169,9 @@ export async function verify(rpc,mode='',{log=console.log,sleep=wait,readNode,se
   if(mode==='--read'){
     await job('who');
     const metadata=await job('peek',readNode ? {file:'test',nodeId:readNode} : {file:'test'});
-    log(metadata.evidence);
+    log(diagnostic(metadata.evidence, metadata.figmaUrl));
     if(readNode){
-      let reportedId;
-      try{reportedId=new URL(metadata.figmaUrl).searchParams.get('node-id')?.replace('-',':');}catch{}
+      const reportedId = nodeOf(metadata);
       check(reportedId===readNode,'Mismatched node ID in report.');
       log('Test node reported · '+readNode);
     }
@@ -102,21 +179,20 @@ export async function verify(rpc,mode='',{log=console.log,sleep=wait,readNode,se
     return;
   }
   check(test.writable,'Test file is read-only.');
-  const title='Bridge 0.3 QA '+randomUUID().slice(0,8);
+  const title='Bridge 0.4 QA '+randomUUID().slice(0,8);
   log('New frame for test file · '+title);
   const frame=await job('wire',{file:'test',title,width:390,height:844,brief:'Create a welcome screen with a short heading, body text, and a Continue button in Auto Layout.'});
-  const nodeId=new URL(frame.figmaUrl).searchParams.get('node-id')?.replace('-',':');
+  const nodeId=nodeOf(frame);
   check(/^\d+:\d+$/.test(nodeId),'Inspect the result link. Do not repeat the write.');
-  log('Test frame · '+frame.figmaUrl);
+  log('Test frame ID · '+nodeId);
   await job('peek',{file:'test',nodeId});
   const report=await job('review',{file:'test',nodeId,platform:'ios',focus:'Check text clipping, alignment, button size and spacing.'});
-  log('Review · '+report.evidence);
-  log('Inspect the linked frame and check that its layers are editable.');
+  log('Review · '+diagnostic(report.evidence, report.figmaUrl));
+  log('Inspect the test frame and check that its layers are editable.');
 }
 if(fileURLToPath(import.meta.url)===process.argv[1]){
   try{
-    check(process.argv.length<=5,'node verify.mjs [--read [NODE_ID] | --parallel-read NODE_A NODE_B | --test-write]');
     const config=JSON.parse(readFileSync(new URL('./local.config.json', import.meta.url),'utf8'));
-    await verify(transport(config),process.argv[2],{readNode:process.argv[3],secondNode:process.argv[4]});
+    await verifyCli(transport(config), process.argv.slice(2));
   }catch(e){console.error(e instanceof Stop?e.message:'Check the local MCP service. Inspect the file before any new writes.');process.exitCode=1;}
 }

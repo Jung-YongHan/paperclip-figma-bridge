@@ -6,7 +6,7 @@ Give a Paperclip agent access to Figma Design through an Antigravity CLI (`agy`)
 
 This independent, local MCP server is useful when Paperclip's isolated runtime cannot see the Figma connection in your usual CLI profile. The bridge runs as your local user. Paperclip receives a separate bridge token. Google and Figma sign-in stay with the CLI.
 
-**Version 0.3.1** starts in read-only mode. It runs two independent jobs by default and queues conflicting requests to the same file.
+**Version 0.4.0** starts in read-only mode. It runs two independent jobs by default and queues conflicting requests to the same file.
 
 ## Quick start
 
@@ -71,7 +71,7 @@ On macOS, copy the token directly to the clipboard, paste it into the connection
 node setup.mjs token | pbcopy
 ```
 
-Refresh tool discovery. Expect **8 tools**. Try this request in a new Paperclip task, substituting your node ID.
+Refresh tool discovery. Expect **9 tools**. Try this request in a new Paperclip task, substituting your node ID.
 
 > Call `ping` and `files`, then call `peek` with `{"file":"test","nodeId":"12:34"}`. Save the job ID and poll `stat` every five seconds until it finishes. Report the node's name, size, and link. Make no changes.
 
@@ -85,13 +85,40 @@ Wait for the queue and active jobs to drain. Stop the foreground server with Con
 node server.mjs --drafts --concurrency 2
 ```
 
-Expect **17 tools**. The reserved `test` file now accepts writes. Other files must be registered with `--write`.
+Expect **18 tools**. The reserved `test` file now accepts writes. Other files must be registered with `--write`.
 
 To make one **real change** to the test file, run the following once in the second terminal. It creates a uniquely named wireframe, reads it back, and requests a visual review. Open the returned link to confirm the editable layers. Each run creates another frame.
 
 ```sh
 node verify.mjs --test-write
 ```
+
+## Inspect a large frame
+
+Replace the first ID with the target frame and the remaining IDs with known sections inside it. This read-only check runs `peek` and then `review` in the registered file. It exits unsuccessfully if either check is incomplete.
+
+```sh
+node verify.mjs --inspect test 12:34 12:35 12:36
+```
+
+Both tools accept `{"file":"test","nodeId":"12:34","sections":["12:35","12:36"]}`. Omit `sections` or supply 1–12 distinct IDs excluding the target. Use known IDs from Figma or `result.report.sectionIds` from an earlier job. For a comparison, `review` also accepts a different `compareId` in the same file.
+
+`review` requests the full screenshot using `enableBase64Response` when supported. When a response is too large, the agent can inspect individual sections. Check `result.report` for `metadata` (`complete`, `summary`, `none`), `pixels` (`full`, `sections`, `none`) and `checkedSections`. Dimensions or a temporary image URL alone cannot establish a visual result. Section-only review leaves the overall layout unverified.
+
+### Optional direct Figma reads
+
+If MCP limits prevent inspection, you can opt into Figma REST reads. Use a separate Figma personal access token with only `file_content:read`. In macOS **zsh**, enter it at the hidden prompt. Keep it out of agent instructions, command history and Paperclip.
+
+```zsh
+( read -rs 'ACCESS?Figma token > ' && printf '%s' "$ACCESS" | node read-access.mjs set )
+node read-access.mjs status
+```
+
+`status` checks local configuration only. The bridge stores the token locally in `local.figma-read-token` (mode `0600`). Subsequent node-level `peek` and `review` jobs can use it without a restart. Run `node read-access.mjs clear` to remove the local token. Revoke it separately in Figma if needed.
+
+The bridge reads a bounded layer summary and can fetch PNGs for review. Only the staged PNGs in the job's private temporary directory are available to the native image viewer. Arbitrary URLs, other local files and MCP overflow files stay off limits.
+
+In an image-capable MCP client, substitute the review job ID and call `stat` with `{"jobId":"00000000-0000-0000-0000-000000000000","includeImages":true}` to retrieve available PNGs. The cache holds up to 8 MiB per job for up to five minutes and may evict images earlier. Treat the images as private.
 
 ## Files and assets
 
@@ -138,13 +165,16 @@ The limits apply to jobs, so a single agent can use multiple slots. Keep depende
 
 `ping` reports `running`, `maxConcurrent`, `maxQueued`, `activeJobs`, and `queuedJobs`. Local calls remain available while remote jobs run. If the queue is full, wait for capacity before submitting new work.
 
-Save each returned `jobId`. While its status is `queued` or `running`, poll `stat` at least five seconds apart. To inspect an existing job, substitute its ID here.
+Run `node probe.mjs --call jobs` to see active and queued jobs, their file aliases and positions in the queue. A file lock can leave a worker idle even with jobs queued. The list takes `offset` and `limit` (default 50, maximum 100). Follow `nextOffset` until it is null. Each page reflects the current queue.
+
+Save each returned `jobId`. The timestamps `submittedAt`, `startedAt` and `finishedAt` use UTC ISO 8601 strings when available. Update clients that previously read `finishedAt` as epoch milliseconds. While a job is `queued` or `running`, poll `stat` at least five seconds apart. To inspect an existing job, substitute its ID here.
 
 ```sh
 node probe.mjs --call stat '{"jobId":"00000000-0000-0000-0000-000000000000"}'
 ```
 
 - `reported_completed` means the CLI reported success. Check `result.report.evidence`, the returned node link, and the design in Figma.
+- `partial` is a terminal read result. Read `result.reasons` and the available evidence to see what is missing. Stop polling that job.
 - `failed` or `cancelled` means the request did not complete successfully. Inspect any related changes before resubmitting.
 - `outcome_unknown` means a write may have partially or fully landed. The bridge cancels queued writes to that file. New submissions can still be accepted. Pause edits and reconcile the actual file before sending anything else.
 
@@ -154,17 +184,28 @@ The bridge keeps up to 64 finished jobs for up to 30 minutes by default. If the 
 
 | Scope | Tools | Purpose |
 | --- | --- | --- |
-| Local | `ping`, `files`, `assets`, `stat` | Inspect service state, aliases, and job results |
+| Local | `ping`, `files`, `assets`, `jobs`, `stat` | Inspect service state, aliases, and job results |
 | Remote reads | `who`, `peek`, `review`, `handoff` | Check the account, inspect metadata, review a rendered screen, or prepare developer notes |
 | Draft screens | `flow`, `wire`, `draft`, `revise` | Draw a flow in Figma Design, add a wireframe or polished screen, or revise a copy |
 | Local design system | `component`, `tokens` | Create components and variants or reuse matching variables and text styles |
 | Interaction and edits | `proto`, `edit`, `place` | Add same-page prototype links, change exact text in place, or add an image and optionally replace a fill |
 
+Lengths count Unicode code points. Titles allow 80 characters, `brief` for `draft`, `wire` and `revise` allows 2,400, and `review.focus` allows 600. If validation reports an oversized field, shorten it before submitting. Validation errors create no job.
+
+### Editable flows
+
+`flow` draws up to 24 steps and 48 arrows. Each step needs a unique `id` and a `label` of up to 100 characters. Each edge needs distinct `from` and `to` IDs and may have a label up to 48 characters.
+
+- Step `kind` accepts `start`, `step` (default), `decision`, `exception` or `end`.
+- Edge `kind` accepts `forward`, `exception` or `return`. Omit it for automatic routing.
+
+The diagram separates the main path and side branches, draws decisions as diamonds, wraps labels and includes a color legend. Orthogonal arrows reuse free lanes to reduce crossings. Dense graphs can still cross. Arrows are editable Figma Design vectors. Adjust them manually after moving a card.
+
 ## Trust and troubleshooting
 
 - Keep the endpoint on loopback. Agents sharing the token share the bridge's capabilities. Limit access in Paperclip and keep approved designs in files the authenticated user cannot edit.
-- File aliases and argument checks constrain bridge requests. A model performs the actual operations through `agy`, with the access of your authenticated session. Use a dedicated profile and narrowly scoped files. Review results before publishing or handing them off.
-- Local execution still sends requests to Google and Figma. Treat file content, images, prompts, and returned links as sensitive. Keep `local.config.json`, `local.files.json`, `work/`, and logs private.
+- File aliases and argument checks constrain bridge requests. A model operates through `agy` with the access of your authenticated session. Optional REST reads use the separate local token. Use a dedicated profile and narrowly scoped files. Review results before publishing or handing them off.
+- Local execution still sends requests to Google and Figma. Treat file content, images, prompts, and returned links as sensitive. Keep `local.config.json`, `local.files.json`, `local.figma-read-token`, `work/`, and logs private.
 - If `ping` succeeds but `who` fails, check the same user's interactive CLI login and Figma MCP permissions. For large files, inspect a small node with `peek` instead of requesting the whole page.
 - If draft tools are missing, check `draftMode`, refresh Paperclip's tool list, then check the agent's permissions and the file's `writable` flag.
 
