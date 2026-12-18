@@ -6,16 +6,18 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
-const VERSION = '0.4.4';
+const VERSION = '0.4.6';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 import { toolList, validate, isWrite } from './actions.mjs';
 import { resolveFile, listFiles } from './files.mjs';
-import { listAssets, stageAsset, assetDigest } from './assets.mjs';
+import {placeImage} from './upload.mjs';
+import { listAssets, assetDigest } from './assets.mjs';
 import {traceReader} from './spill.mjs';
 import { makePrompt, parseReport, parseViews } from './execution.mjs';
 export { makePrompt };
 import { createQueue, queueLimits } from './queue.mjs';
 import { inspector, imageCache } from './inspect.mjs';
+import { cleanOrphans, stagePreview } from './preview.mjs';
 import { parseArgs } from 'node:util';
 const isObj = o => o !== null && typeof o === 'object' && !Array.isArray(o);
 function configOK(c) {
@@ -31,7 +33,7 @@ function configOK(c) {
 export function runAgy(prompt, config, operation, signal, context = {}) {
   return new Promise(resolve => {
     const timeout = operation==='who' || (operation==='peek' && !context.args?.sections) ? 120_000 : 360_000;
-    const streaming=context.args?.nodeId && ['peek','review','handoff'].includes(operation) && (context.collect || context.viewFiles);
+    const streaming=operation==='place' || context.args?.nodeId && ['peek','review','handoff'].includes(operation) && (context.collect || context.viewFiles);
     const args = ['-p', prompt, ...(config.model ? ['--model', config.model] : []), '--output-format', streaming?'stream-json':'json',
       '--print-timeout', (timeout / 1000 - 10) + 's', '--mode', 'default', '--sandbox'];
     let child, trace;
@@ -84,6 +86,7 @@ export function runAgy(prompt, config, operation, signal, context = {}) {
         return finish({ ok: false, message: 'A CLI tool permission was not granted. Review the specific Antigravity permission; do not bypass all permissions.', outcomeUnknown: isWrite(operation) });
       }
       if (code !== 0) return finish({ ok: false, message: 'Antigravity exited with code ' + String(code) + '. Inspect locally without sharing authentication details.', outcomeUnknown: isWrite(operation) });
+      if(operation==='place')return finish(events?.reservation || {reason:'invalid_trace'});
       if(events && context.viewFiles)return finish(parseViews(out,config,events.seen,context.viewFiles,events.viewTrace));
       const result=parseReport(out,config,operation,context.args);
       if(events && result.report && !signal?.aborted &&
@@ -97,7 +100,7 @@ export function runAgy(prompt, config, operation, signal, context = {}) {
 }
 
 export function createExecutor(config, {
-  drafts = false, runner = runAgy, root = ROOT, log = msg => console.log(msg),
+  drafts = false, runner = runAgy, uploadRequest, root = ROOT, log = msg => console.log(msg),
   maxConcurrent = config.maxConcurrent, maxQueued = config.maxQueued
 } = {}) {
   configOK(config);
@@ -109,9 +112,9 @@ export function createExecutor(config, {
     if (isWrite(name) && !file.write) throw Error('This file is read-only.');
     return file.fileUrl;
   }
-  const media = imageCache();
+  const media = imageCache(Date.now, (images,expires)=>stagePreview(root,config.token,images,expires), log);
   const reads = inspector({runner,media});
-  const queue = createQueue({ maxConcurrent, maxQueued, execute, log });
+  const queue = createQueue({ maxConcurrent, maxQueued, execute, log, onForget:media.forget });
 
   async function execute({ job, key, args, digest }, signal) {
     const name = job.operation;
@@ -125,13 +128,27 @@ export function createExecutor(config, {
       mkdirSync(work, { recursive: true, mode: 0o700 });
       if (!lstatSync(work).isDirectory()) throw Error('Invalid work directory.');
       cwd = mkdtempSync(join(work, 'run-'));
-      const asset = name === 'place' ? stageAsset(root, args.asset, cwd) : undefined;
-      if (asset && asset.sha256 !== digest) throw Error('Image changed while queued.');
+      if(name==='place'){
+        if(assetDigest(root,args.asset)!==digest)throw Error('Image changed while queued.');
+        return await placeImage({root,args,cfg,digest,signal,send:uploadRequest,
+          stillCurrent:()=>targetFor(name,args)===key,
+          reserve:prompt=>runner(prompt,cfg,'place',signal,{cwd,args}),
+          review:async nodeId=>{
+            const read={file:args.file||'test',nodeId,focus:'Inspect this image placement for visible content, distortion and clipping. No edits.'};
+            // Inspect within the current file lock. Do not enqueue a second job
+            // that could deadlock behind this write or leak a preview capability.
+            try{
+              return await reads.inspect({job:{jobId:job.jobId,operation:'review'},args:read,cfg,signal,cwd,
+                checkTarget:()=>targetFor(name,args)===key});
+            }finally{media.drop(job.jobId)}
+          }
+        });
+      }
       if(args.nodeId && ['peek','review','handoff'].includes(name)){
         started=true;
         return await reads.inspect({job,args,cfg,signal,cwd,checkTarget:()=>targetFor(name,args)===key});
       }
-      const prompt = makePrompt(name, args, cfg, asset);
+      const prompt = makePrompt(name, args, cfg);
       started = true;
       const result = await runner(prompt, cfg, name, signal, { cwd, args });
       if(result.ok && ['draft','wire'].includes(name))reads.remember(key,result.report);
@@ -155,13 +172,33 @@ export function createExecutor(config, {
         draftMode: drafts, ...queue.counts(), message: 'Local bridge reachable; Figma authentication not checked.' });
       if (name === 'stat') {
         const job=queue.stat(args.jobId);
-        const response=ok(job);
-        if(args.includeImages && job.result?.imageNodes){
-          const key=targetFor(job.operation,{file:job.file});
-          const images=media.get(job.jobId,key);
-          if(!images.length)return ok({...job,imagesUnavailable:true});
-          response.content.push(...images);
+        if(!args.imageMode && !args.includeImages) return ok(job);
+        const {jobId,status,operation}=job;
+        const imageReply=fields=>ok({jobId,status,...fields});
+        const visual=operation==='review'||operation==='handoff';
+        const pending=status==='queued'||status==='running';
+        if(args.imageMode){
+          if(!visual) return imageReply({imageStatus:'unavailable'});
+          if(pending) return imageReply({imageStatus:'pending'});
+          if(args.imageMode==='release')
+            return imageReply({imageStatus:media.drop(jobId)?'released':'cleanup_failed'});
         }
+        if(!visual || !job.result?.imageNodes || !['reported_completed','partial'].includes(status))
+          return args.imageMode ? imageReply({imageStatus:'unavailable'}) : ok(job);
+        // Both transports recheck the registration. Do not replay a historical
+        // report, including model text, alongside a trusted local file path.
+        let key;
+        try { key=targetFor(operation,{file:job.file}); }
+        catch {
+          const removed=media.drop(jobId);
+          return args.imageMode ? imageReply({imageStatus:removed?'unavailable':'cleanup_failed'})
+            : ok({...job,imagesUnavailable:true});
+        }
+        if(args.imageMode==='file') return imageReply(media.files(jobId,key));
+        const images=media.get(jobId,key);
+        if(!images.length)return ok({...job,imagesUnavailable:true});
+        const response=ok(job);
+        response.content.push(...images);
         return response;
       }
       if (name === 'jobs') return ok(queue.jobs(args));
@@ -208,8 +245,15 @@ export function createExecutor(config, {
   });
   server.requestTimeout = 15_000;
   server.headersTimeout = 10_000;
-  server.stopJobs = queue.stop;
-  server.on('close', () => { media.clear(); void queue.stop(); });
+  server.once('listening', () => {
+    try { cleanOrphans(root,config.token); } catch { /* Never prevent startup. */ }
+  });
+  server.stopJobs = async () => {
+    const stopping=queue.stop();
+    media.clear();
+    try { await stopping; } finally { media.clear(); }
+  };
+  server.on('close', () => { void server.stopJobs(); });
   return server;
 }
 

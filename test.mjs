@@ -163,7 +163,7 @@ test('registered aliases, read-only default and serial writes select the correct
   assert.ok(!calls[1].prompt.includes('TestKey123'));
   assert.equal((await call('stat',{jobId:'00000000-0000-0000-0000-000000000000'})).isError,true);
 });
-test('image is the only staged asset for the remote call; removed with private folder after failure',async t=>{
+test('reservation never receives asset bytes or a path, failure before POST leaves no staged image',async t=>{
   let staged,files,body;
   const {root,call}=await fixture(t,{drafts:true,run:async(p,c,n,s,ctx)=>{
     staged=ctx.cwd;files=readdirSync(staged);body=p;
@@ -178,9 +178,10 @@ test('image is the only staged asset for the remote call; removed with private f
   assert.equal((await call('assets')).value.assets[0].name,'welcome');
   assert.equal((await call('place',{asset:'unregistered'})).isError,true);
   const {value:start}=await call('place',{asset:'welcome'});
-  assert.deepEqual(files,['asset.png']);
+  assert.deepEqual(files,[]);
   assert.match(body,/upload_assets/); assert.ok(!body.includes(image));
-  assert.equal((await call('stat',{jobId:start.jobId})).value.status,'outcome_unknown');
+  const job=(await call('stat',{jobId:start.jobId})).value;
+  assert.equal(job.status,'failed');assert.equal(job.result.uploadPhase,'before_post');
   assert.ok(!existsSync(staged)); assert.ok(existsSync(image));
   assert.deepEqual(readdirSync(join(root,'work')),['registered-assets']);
 });

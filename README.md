@@ -6,7 +6,7 @@ Give a Paperclip agent access to Figma Design through an Antigravity CLI (`agy`)
 
 This independent, local MCP server is useful when Paperclip's isolated runtime cannot see the Figma connection in your usual CLI profile. The bridge runs as your local user. Paperclip receives a separate bridge token. Google and Figma sign-in stay with the CLI.
 
-**Version 0.4.4** starts in read-only mode. It runs two independent jobs by default and queues conflicting requests to the same file.
+**Version 0.4.6** starts in read-only mode. It runs two independent jobs by default and queues conflicting requests to the same file.
 
 ## Quick start
 
@@ -75,7 +75,7 @@ Refresh tool discovery. Expect **9 tools**. Try this request in a new Paperclip 
 
 > Call `ping` and `files`, then call `peek` with `{"file":"test","nodeId":"12:34"}`. Save the job ID and poll `stat` every five seconds until it finishes. Report the node's name, size, and link. Make no changes.
 
-The optional [agent instructions](skills/figma-bridge/SKILL.md) include sample arguments for each design workflow.
+After upgrading an existing connection, refresh tool discovery, confirm that `stat` accepts `imageMode` and update the [agent instructions](skills/figma-bridge/SKILL.md).
 
 ### 4. Enable draft editing when ready
 
@@ -135,7 +135,18 @@ The viewer receives absolute paths for this job’s temporary copies. For suppor
 - `denied` or `tool_error` indicates a failed read. Review only the specific permission or error.
 - `proof_missing`, `proof_mismatch` and `no_observation` indicate missing digits, incorrect digits and insufficient visual evidence, respectively. An unverified image can leave the review partial.
 
-In an image-capable MCP client, substitute the review job ID and call `stat` with `{"jobId":"00000000-0000-0000-0000-000000000000","includeImages":true}` to retrieve available PNGs. The terminal checks print text only. The cache holds up to 8 MiB per job for up to five minutes and may evict images earlier. Treat the images as private.
+### Open a review PNG in Paperclip
+
+Use file mode only with trusted agents on the same Mac as the bridge. Other processes running as the same macOS user may also be able to read these files. The existing Figma MCP connection is sufficient.
+
+1. Poll `stat` with the private `jobId` from the original `review` or `handoff` submission. Wait at least five seconds between polls. Stop when the job ends. For `reported_completed` or `partial`, check `result.imageNodes` for the target or reference.
+2. Call `stat` with the same `jobId` and `imageMode: "file"` for a compact reply. Ordinary polls omit file paths. When `imageStatus` is `ready`, select only the entries in `imageFiles` whose `nodeId` matches the requested target or comparison node.
+3. Use the provider’s image-capable `read_file` tool on each exact `path`. Do not use a shell, OCR, file searches or additional permissions. Mark direct inspection unverified if only paths or Base64 text appear.
+4. Immediately after the attempt, even if reading failed, call `stat` with the same `jobId` and `imageMode: "release"`. Check that release removed the job’s cached images and temporary files. They cannot be retrieved again. Report the node IDs and observations. Omit job IDs, local paths, PNGs and Base64 data.
+
+Clients that display MCP images can request `includeImages: true` on `stat` as an alternative. Omit `imageMode` on that call. The cache holds up to 8 MiB per job for up to five minutes from insertion. Retrieval does not extend the deadline. Eviction or a restart can remove images before `imageExpiresAt`.
+
+Tool call history may persist after cleanup. These copies contain no viewer check digits. Only cached target and reference images are available. Keep the designer’s direct observations separate from the bridge’s `pixels`, `referencePixels` and `viewed` results. Section images alone cannot establish full-frame coverage.
 
 ## Files and assets
 
@@ -155,6 +166,24 @@ For images, register a trusted, static PNG, JPEG, or WebP up to 8 MiB. Registrat
 node assets.mjs add welcome "$HOME/Downloads/welcome.png"
 node assets.mjs list
 ```
+
+### Upload and verify one image
+
+Call `place` with a registered alias. Omit `nodeId` for a new frame. To fill an empty, unlocked draft rectangle, pass its exact `nodeId` and `replaceFill: true`. Only empty or solid fills are eligible. Hidden, locked, populated and component-owned targets are rejected.
+
+The bridge checks the [upload_assets](https://developers.figma.com/docs/figma-mcp-server/tools-and-prompts/#upload_assets) tool event against the current CLI session, file and requested node. It rechecks the registered digest and sends the image once over HTTPS to the single-use Figma endpoint. Allow outgoing HTTPS to `mcp.figma.com`. The transfer uses no additional Figma token, shell, web browser or redirects. The bridge excludes the signed URL and raw transfer body from job results. Keep the CLI's own conversation history private.
+
+| Result | What to do |
+| --- | --- |
+| `uploadPhase=before_post` | The bridge sent no image bytes. Check the registered image, access, target, tool trace and `reason`. |
+| `uploadPhase=post_unconfirmed` | Submission may have changed the file. Check `httpStatus` if available, pause writes and inspect the page for new layers and the target for a changed fill. |
+| `uploadPhase=placed` | Figma returned an image hash and a placement node. Check `nodeId` and `visualCheck`. The value `reported_full` refers to the executor's report. For `unverified`, inspect the existing node with a read-only review. |
+
+Unexpected reservation formats or endpoints stop the upload. Report the reason code without signed URLs or raw logs. Never resubmit an uncertain placement after upgrading.
+
+### Regrade existing QA evidence
+
+Run `node qa/regrade.mjs < report-input.json` to reconcile multiple comments from one verified assignment. The [offline checker](qa/README.md) retains earlier evidence, flags conflicts and never contacts Paperclip or resumes a task.
 
 ## How concurrent jobs work
 
@@ -184,11 +213,7 @@ The limits apply to jobs, so a single agent can use multiple slots. Keep depende
 
 Run `node probe.mjs --call jobs` to see active and queued jobs, their file aliases and positions in the queue. A file lock can leave a worker idle even with jobs queued. The list takes `offset` and `limit` (default 50, maximum 100). Follow `nextOffset` until it is null. Each page reflects the current queue.
 
-Save each returned `jobId`. The timestamps `submittedAt`, `startedAt` and `finishedAt` use UTC ISO 8601 strings when available. Update clients that previously read `finishedAt` as epoch milliseconds. While a job is `queued` or `running`, poll `stat` at least five seconds apart. To inspect an existing job, substitute its ID here.
-
-```sh
-node probe.mjs --call stat '{"jobId":"00000000-0000-0000-0000-000000000000"}'
-```
+Match `review` and `handoff` entries in `jobs` by the `queueRef` returned at submission. Keep the original `jobId` private for `stat` calls. It can grant access to cached images. The timestamps `submittedAt`, `startedAt` and `finishedAt` use UTC ISO 8601 strings when available. Update clients that previously read `finishedAt` as epoch milliseconds. While a job is `queued` or `running`, poll `stat` at least five seconds apart.
 
 - `reported_completed` means the CLI reported success. Check `result.report.evidence`, the returned node link, and the design in Figma.
 - `partial` is a terminal read result. Read `result.reasons` and the available evidence to see what is missing. Stop polling that job.

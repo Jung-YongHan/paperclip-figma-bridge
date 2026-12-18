@@ -9,18 +9,28 @@ const rootKey = (url,id) => url+'#'+id;
 const nodeLink = (url,id) => url+'?node-id='+id.replace(':','-');
 // Avoid keeping large base64 strings in job history. Scope media to the same job
 // and file registration, evict early under memory pressure, and expire even when idle.
-export function imageCache(clock=Date.now) {
+export function imageCache(clock=Date.now, stage, warn=()=>{}) {
   const entries=new Map();
+  // Keep failed cleanup visible for the lifetime of the corresponding job.
+  // A retry after a replaced path must not turn a failure into "released".
+  const cleanupFailures=new Set();
+  function failed(id) {
+    cleanupFailures.add(id);
+    try { warn('Temporary PNG cleanup incomplete. Check the private work directory.'); } catch {}
+    return false;
+  }
   let total=0;
   function drop(id){
     const entry=entries.get(id);
-    if(!entry)return;
+    if(!entry)return !cleanupFailures.has(id);
     clearTimeout(entry.timer);
     total-=entry.size;
     entries.delete(id);
+    if(entry.preview && !entry.preview.dispose())return failed(id);
+    return true;
   }
   function put(id,key,images){
-    drop(id);
+    if(!drop(id))return false;
     const size=images.reduce((sum,image)=>sum+image.png.length,0);
     if(!size||size>MAX_JOB_BYTES)return false;
     while(total+size>MAX_TOTAL_BYTES)drop(entries.keys().next().value);
@@ -30,13 +40,32 @@ export function imageCache(clock=Date.now) {
     total+=size;
     return true;
   }
-  function get(id,key){
+  function lookup(id,key){
     const found=entries.get(id);
-    if(!found)return [];
-    if(found.expires<=clock()||found.key!==key){drop(id);return [];}
-    return found.images.map(({png})=>({type:'image',mimeType:'image/png',data:png.toString('base64')}));
+    if(!found)return;
+    if(found.expires<=clock()||found.key!==key){drop(id);return;}
+    return found;
   }
-  return {put,get,clear(){for(const id of entries.keys())drop(id);}};
+  function get(id,key){
+    return lookup(id,key)?.images.map(({png})=>({type:'image',mimeType:'image/png',data:png.toString('base64')})) || [];
+  }
+  function files(id,key){
+    const entry=lookup(id,key);
+    if(cleanupFailures.has(id))return {imageStatus:'cleanup_failed'};
+    if(!entry || !stage) return {imageStatus:'unavailable'};
+    try {
+      entry.preview ??= stage(entry.images,entry.expires);
+      const imageFiles=entry.preview.paths();
+      if(lookup(id,key)!==entry) return {imageStatus:cleanupFailures.has(id)?'cleanup_failed':'unavailable'};
+      return {imageStatus:'ready',imageFiles,imageExpiresAt:new Date(entry.expires).toISOString()};
+    } catch(e) {
+      const removed=drop(id);
+      if(e.cleanupFailed && removed)failed(id);
+      return {imageStatus:cleanupFailures.has(id)?'cleanup_failed':'unavailable'};
+    }
+  }
+  return {put,get,files,drop,forget(id){drop(id);cleanupFailures.delete(id);},
+    clear(){for(const id of entries.keys())drop(id);cleanupFailures.clear();}};
 }
 
 // Only the throwaway viewer copy can contain a proof strip. The registered
@@ -113,8 +142,15 @@ export function inspector({runner,media}) {
       const expectedLink=nodeLink(key,nodeId);
       if(r.figmaUrl!==expectedLink && (r.figmaUrl || r.outcome!=='blocked'))return res;
       const wanted=a.sections||[];
-      const selected=recovered.snapshots.filter(s=>(wanted.includes(s.nodeId) && inScope(s.nodeId))||
-        (!opts.sectionOnly&&(s.nodeId===nodeId || s.nodeId===a.compareId)));
+      const selected=recovered.snapshots.filter(s=>{
+        const target=!opts.sectionOnly&&(s.nodeId===nodeId || s.nodeId===a.compareId);
+        if(s.previewOnly){
+          if(target && r.figmaUrl===expectedLink && s.tool==='get_screenshot' && s.png &&
+            op!=='peek' && !images.has(s.nodeId))images.set(s.nodeId,s.png);
+          return false;
+        }
+        return target || (wanted.includes(s.nodeId) && inScope(s.nodeId));
+      });
       if(!selected.length)return res;
       const visual=op!=='peek', checked=new Set(r.checkedSections||[]);
       const summaries=selected.filter(s=>s.summary);
@@ -235,7 +271,7 @@ export function inspector({runner,media}) {
     }
     if(collected)result.recovery=stats;
     if(details.length)result.recoveryDetails=details.slice(0,96);
-    if(images.size){
+    if(images.size && !result.reasons?.some(r=>['permission','missing_tool'].includes(r))){
       const list=[nodeId,args.compareId].filter(id=>images.has(id)).map(id=>({id,png:images.get(id)}));
       if(media.put(job.jobId,key,list))result.imageNodes=list.map(image=>image.id);
       else warnings.push('IMAGES_TOO_LARGE_TO_CACHE');

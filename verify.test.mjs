@@ -87,12 +87,12 @@ test('parallel read accepts two scoped jobs, samples overlap, and checks both re
   const calls = [];
   const ids = new Map();
   const rpc = async (method, params) => {
-    if (method === 'initialize') return {serverInfo:{name:'paperclip-figma-bridge',version:'0.4.4'}};
+    if (method === 'initialize') return {serverInfo:{name:'paperclip-figma-bridge',version:'0.4.6'}};
     if (method === 'tools/list') return {tools:(await import('./actions.mjs')).toolList(false)};
     const {name, arguments:args} = params;
     calls.push(name);
     let out;
-    if (name === 'ping') out = {version:'0.4.4',draftMode:false,running:!!ids.size,activeJobs:ids.size,queuedJobs:0,maxConcurrent:2};
+    if (name === 'ping') out = {version:'0.4.6',draftMode:false,running:!!ids.size,activeJobs:ids.size,queuedJobs:0,maxConcurrent:2};
     if (name === 'files') out = {files:[{alias:'test',default:true,writable:false}]};
     if (name === 'assets') out = {assets:[]};
     if (name === 'peek') {
@@ -265,7 +265,7 @@ test('brief inspection shares only fixed diagnostic fields and requested node ID
   const target = {file:'fixture', nodeId:'4:2', sections:['4:3','4:5']};
   assert.deepEqual(events,[['peek',target],['review',target]]);
   assert.deepEqual(logs, [
-    'Inspect 0.4.4 · target=4:2',
+    'Inspect 0.4.6 · target=4:2',
     'peek · reported_completed · metadata=complete · missing=[] · recovery matched=2 files=1 rejected=1',
     '  get_metadata · step_text · decoded · [4:2, 4:3, 4:5]',
     'review · partial · metadata=complete · pixels=sections · missing=[4:5] · recovery matched=2 files=1 rejected=1',
@@ -295,7 +295,7 @@ test('brief review only submits review once for a valid target', async t=>{
   assert.deepEqual(events,[]);
   await run('--review-brief','fixture','4:2');
   assert.deepEqual(events,[['review',{file:'fixture',nodeId:'4:2'}]]);
-  assert.deepEqual(logs,['Review 0.4.4 · target=4:2', 'review · reported_completed · metadata=unknown · pixels=full']);
+  assert.deepEqual(logs,['Review 0.4.6 · target=4:2', 'review · reported_completed · metadata=unknown · pixels=full']);
 });
 
 test('brief review shows only allowed media and result diagnostics on partial coverage',async t=>{
@@ -325,11 +325,21 @@ test('brief review shows only allowed media and result diagnostics on partial co
   }),/incomplete/);
   assert.deepEqual(events,[['review',{file:'fixture',nodeId:'4:2',sections:['4:3','4:5']}]]);
   assert.deepEqual(logs,[
-    'Review 0.4.4 · target=4:2',
+    'Review 0.4.6 · target=4:2',
     'review · partial · metadata=summary · pixels=sections · missing=[4:5] · recovery matched=4 files=1 images=0 viewed=0 rejected=2',
     '  get_screenshot · step_media · no_media · [4:2]',
     '  get_screenshot · step_result · not_png · [4:5]',
     '  viewer · viewer · proof_missing · [4:2]',
     '  viewer · viewer · path_mismatch · [4:5]'
   ]);
+});
+
+test('a failed review after a write exposes only the queue reference in diagnostics',async t=>{
+  const {run,logs,events}=await setup(t,{failed:'review'});
+  await assert.rejects(run('--test-write'),error=>{
+    assert.doesNotMatch(error.message,/jobId|[a-f0-9-]{36}/);
+    return true;
+  });
+  assert.deepEqual(events.map(([op])=>op),['wire','peek','review']);
+  assert.ok(logs.some(line=>/^review · q_[a-f0-9]{24}$/.test(line)));
 });

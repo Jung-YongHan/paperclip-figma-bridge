@@ -1,6 +1,6 @@
 {
   "name": "paperclip-figma-bridge",
-  "version": "0.4.4",
+  "version": "0.4.6",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -12,7 +12,7 @@
     "setup": "node setup.mjs",
     "start": "node server.mjs",
     "drafts": "node server.mjs --drafts",
-    "test": "node --test test.mjs \"*.test.mjs\""
+    "test": "node --test test.mjs \"*.test.mjs\" \"qa/*.test.mjs\""
   },
   "repository": {
     "type": "git",

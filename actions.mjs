@@ -35,10 +35,14 @@ define('files','List registered Design file aliases and current write access. If
 define('assets','List private registered image aliases, mime types, sizes and digests. No paths or file contents.');
 define('who','Read Figma identity, plan and seat without identifiers.');
 define('peek','Inspect file metadata or a node such as 12:34. For large nodes, include known section IDs.',obj({file,nodeId,sections}));
-define('review','Visual QA using rendered screenshot and layer metadata. Optional sections and same-file reference node.',obj({file,nodeId,sections,compareId:nodeId,platform,focus:str(600)},['nodeId']));
-define('handoff','Read a design and produce an engineering handoff with layout, tokens, states and acceptance checks.',obj({file,nodeId,platform},['nodeId']));
-define('stat','Read job state. Use includeImages=true to retrieve available review PNGs. Poll while queued or running. Wait at least 5 seconds between polls. Never retry an uncertain write automatically.',obj({jobId:str(36,'^[0-9a-f-]{36}$'),includeImages:{type:'boolean'}},['jobId']));
-define('jobs','List running and queued jobs locally. Defaults to offset 0 and limit 50. Use stat for individual results.',
+define('review','Visual QA using rendered screenshot and layer metadata. Optional sections and same-file reference node. Keep jobId private; report only queueRef.',obj({file,nodeId,sections,compareId:nodeId,platform,focus:str(600)},['nodeId']));
+define('handoff','Read a design and produce an engineering handoff with layout, tokens, states and acceptance checks. Keep jobId private; report only queueRef.',obj({file,nodeId,platform},['nodeId']));
+define('stat','Poll queued/running jobs at least 5 seconds apart. Never resubmit uncertain writes. For cached review/handoff PNGs on the same trusted host, request imageMode=file, read only the returned imageFiles with read_file, then imageMode=release. Keep paths and jobId private.',
+  obj({jobId:str(36,'^[0-9a-f-]{36}$'),
+    includeImages:{type:'boolean',description:'Return cached PNGs as MCP image blocks. Omit when using imageMode.'},
+    imageMode:{...opt('file','release'),description:'After completion or partial only. file stages temporary PNGs until the original expiry (up to 5 minutes). release discards both files and cached images immediately.'}
+  },['jobId']));
+define('jobs','List running and queued jobs locally. Defaults to offset 0 and limit 50. Visual jobs show queueRef only. Use your original jobId with stat.',
   obj({offset:num(0,Number.MAX_SAFE_INTEGER,'integer'),limit:num(1,100,'integer')}));
 define('draft','Append one editable high-fidelity screen in a registered draft file.',screen,true);
 define('wire','Append one low-fidelity Auto Layout wireframe. Include the scenario and state.',screen,true);
@@ -57,7 +61,7 @@ define('tokens','Create or reuse local color and spacing variables in one collec
 define('proto','Append a prototype link per source and trigger to a same-page frame. No existing trigger replacement.',
   obj({file,links:arr(obj({from:nodeId,to:nodeId,trigger:opt('click','hover'),transition:opt('instant','dissolve','smart')},
     ['from','to','trigger','transition']),24)},['links']),true);
-define('place','Upload a registered image as a new frame. To replace a specific layer fill, supply nodeId and replaceFill=true.',
+define('place','Upload one registered image into a new frame, or set an unlocked empty rectangle fill with nodeId and replaceFill=true. Never resubmit after uncertain placement. Check uploadPhase and visualCheck.',
   obj({file,asset:str(48,ALIAS),nodeId,replaceFill:{type:'boolean'}},['asset']),true,true);
 
 export const toolList=drafts=>tools.filter(t=>drafts||t.annotations.readOnlyHint);
@@ -96,6 +100,8 @@ export function validate(name,a,drafts) {
   const t=toolList(drafts).find(t=>t.name===name);
   if(!t)throw Error('Tool unavailable. Writes require --drafts.');
   check(t.inputSchema,a,t.name);
+  if(name==='stat' && a.imageMode && Object.hasOwn(a,'includeImages'))
+    throw Error('Choose imageMode or includeImages, not both.');
   if((name==='peek'||name==='review')&&a.sections){
     if(!a.nodeId) throw Error(name+'.sections requires nodeId.');
     if(a.sections.includes(a.nodeId)) throw Error(name+'.sections must exclude the target nodeId.');

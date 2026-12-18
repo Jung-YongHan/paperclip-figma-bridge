@@ -6,7 +6,7 @@ Paperclip 에이전트가 같은 컴퓨터에서 인증해 둔 Antigravity CLI(`
 
 Paperclip의 격리된 실행 환경에서 평소 쓰던 CLI의 Figma 연결을 인식하지 못할 때 사용할 수 있는 독립형 로컬 MCP 서버입니다. 브리지는 로그인한 로컬 사용자의 권한으로 실행됩니다. Google과 Figma 로그인은 CLI에서 관리하고, Paperclip에는 별도의 브리지 토큰을 등록합니다.
 
-**v0.4.4**은 기본적으로 읽기 전용입니다. 독립적인 작업을 기본 2개까지 동시에 실행하고, 같은 파일에서 서로 충돌할 수 있는 요청은 순서대로 처리합니다.
+**v0.4.6**는 기본적으로 읽기 전용입니다. 독립적인 작업을 기본 2개까지 동시에 실행하고, 같은 파일에서 서로 충돌할 수 있는 요청은 순서대로 처리합니다.
 
 ## 시작하기
 
@@ -75,7 +75,7 @@ node setup.mjs token | pbcopy
 
 > `ping`과 `files`를 실행한 뒤 `peek`에 `{"file":"test","nodeId":"12:34"}`를 전달해 주세요. 작업 ID를 저장하고 완료될 때까지 5초 간격으로 `stat`을 조회하세요. 노드 이름, 크기, 링크를 보고하고 파일은 변경하지 마세요.
 
-[에이전트 작업 지침](skills/figma-bridge/SKILL.md)에서 업무별 호출 예시도 확인할 수 있습니다.
+기존 연결을 업데이트할 때는 Paperclip에서 도구 목록을 새로고침해 `stat`에 `imageMode`가 보이는지 확인하고 [에이전트 작업 지침](skills/figma-bridge/SKILL.md)도 갱신하세요.
 
 ### 4. 필요할 때 초안 편집 활성화
 
@@ -131,9 +131,20 @@ node verify.mjs --inspect test 12:34 12:35 12:36
 
 별도 Figma 토큰은 필요하지 않습니다. CLI의 `stream-json` 출력에서 대화와 도구 호출을 확인하고, 해당 호출의 `.system_generated/steps/<번호>/` 아래에 저장된 응답만 처리합니다. 기본 MCP 서버 이름은 `figma`, `figma-desktop`, `figma-mcp`, `figma-remote`입니다. 다른 이름으로 연결한 경우 운영자가 `local.config.json`의 `figmaServerName`에 실제 이름을 지정하고 서비스를 재시작할 수 있습니다.
 
-`--inspect`의 `recovery`에서 `matched`는 범위가 일치한 호출 수, `files`는 읽은 파일 수, `metadata`와 `images`는 해석한 구조와 PNG 수, `viewed`는 별도 이미지 검수에서 열람과 관찰 내용을 모두 확인한 수입니다. `rejected`는 경로나 형식 등을 검증할 수 없었던 횟수입니다. 인라인으로 검수가 끝나면 파일 수가 0이어도 정상입니다. 구조 요약에는 ID·계층·유형·좌표를 담고 레이어 이름과 문구는 제외합니다. PNG는 해당 작업의 전용 폴더에 복사해 별도 읽기 전용 검수를 요청할 수 있습니다. 작업이 끝나면 복사본은 지우며 CLI가 보관하는 원본은 변경하지 않습니다.
+`--inspect`의 `recovery`에서 `matched`는 범위가 일치한 호출 수, `files`는 읽은 파일 수, `metadata`와 `images`는 해석한 구조와 PNG 수, `viewed`는 별도 이미지 검수에서 열람과 관찰 내용을 모두 확인한 수입니다. `rejected`는 경로나 형식 등을 검증할 수 없었던 횟수입니다. 인라인으로 검수가 끝나면 파일 수가 0이어도 정상입니다. 구조 요약에는 ID·계층·유형·좌표를 담고 레이어 이름과 문구는 제외합니다. PNG는 해당 작업의 전용 폴더에 복사해 별도 읽기 전용 검수를 요청할 수 있습니다. 실행기 내부 검수가 끝나면 내부 뷰어용 복사본을 지웁니다. CLI가 보관하는 원본은 변경하지 않습니다.
 
-이미지를 지원하는 MCP 클라이언트에서 아래 예시의 ID를 실제 검수 작업 ID로 바꾸세요. `stat`에 `{"jobId":"00000000-0000-0000-0000-000000000000","includeImages":true}`를 전달하면 보관 중인 PNG를 받을 수 있습니다. 터미널 검증 명령은 텍스트만 출력합니다. 작업당 최대 8 MiB를 최장 5분간 보관하며 더 일찍 삭제될 수 있습니다. 이미지는 비공개로 관리하세요.
+### Paperclip에서 검수 PNG 직접 열기
+
+같은 Mac에서 실행하는 신뢰할 수 있는 에이전트에만 파일 열람 방식을 사용하세요. 같은 macOS 계정의 다른 프로세스도 파일을 읽을 수 있습니다. 새 Figma 토큰이나 REST API 설정은 필요하지 않습니다.
+
+1. `review` 또는 `handoff` 접수 시 받은 `jobId`로 `stat`을 조회합니다. `queued`나 `running`이면 5초 이상 간격을 둡니다. `reported_completed` 또는 `partial`로 끝나면 상태 조회를 멈추고 `result.imageNodes`에 검수 대상이나 비교 노드가 있는지 확인하세요.
+2. 같은 `jobId`로 `stat`에 `imageMode: "file"`을 지정하면 이미지에 대한 짧은 응답을 받습니다. 일반 조회에는 파일 경로가 없습니다. `imageStatus`가 `ready`이면 `imageFiles`에서 `nodeId`가 요청한 대상 또는 비교 노드와 일치하는 항목만 고르세요.
+3. 해당 항목의 `path`를 그대로 `read_file`에 전달해 PNG를 확인합니다. 셸, OCR, 폴더 검색과 추가 권한 승인 없이 진행합니다. 경로나 Base64 문자열만 보이면 직접 열람은 미검증으로 남기세요.
+4. 열람 직후 또는 열람 실패 시 같은 `jobId`로 `stat`에 `imageMode: "release"`를 지정합니다. 정리 결과를 확인하세요. 캐시와 임시 파일을 삭제하면 같은 작업의 이미지를 다시 받을 수 없습니다. 보고에는 노드 ID와 관찰 결과를 남기고 `jobId`, 경로, PNG, Base64는 제외하세요.
+
+이미지 표시를 지원하는 MCP 클라이언트에서는 `stat`에 `includeImages: true`를 지정해 PNG를 받을 수도 있습니다. 이 호출에는 `imageMode`를 넣지 않습니다. 작업당 최대 8 MiB를 캐시 등록 시점부터 최장 5분간 보관합니다. 파일을 받아도 만료 시각은 연장되지 않으며 용량 제한이나 서버 재시작으로 `imageExpiresAt`보다 일찍 사라질 수 있습니다.
+
+직접 열람용 PNG에는 뷰어 검증 숫자가 없습니다. 캐시에 있는 대상·비교 화면만 받을 수 있습니다. 하위 영역을 보고 전체 화면을 확인했다고 판단하지 마세요. 임시 파일을 삭제해도 도구 호출 이력은 남을 수 있습니다. 디자이너의 직접 열람 결과는 실행기의 `pixels`, `referencePixels`, `viewed`와 구분해 기록합니다.
 
 ## 파일과 이미지 관리
 
@@ -153,6 +164,24 @@ node files.mjs list
 node assets.mjs add welcome "$HOME/Downloads/welcome.png"
 node assets.mjs list
 ```
+
+### 이미지 전송과 결과 확인
+
+`place`는 등록된 별칭만 받습니다. 새 프레임은 `nodeId`를 생략합니다. 기존 초안에는 비어 있고 잠금이 없는 사각형의 `nodeId`와 `replaceFill: true`를 함께 지정합니다. 단색 채움만 허용하며 기존 이미지, 숨겨진 레이어, 컴포넌트나 인스턴스에 속한 대상에는 쓰지 않습니다.
+
+실행기는 기존 Figma MCP의 [upload_assets](https://developers.figma.com/docs/figma-mcp-server/tools-and-prompts/#upload_assets) 호출과 응답을 대조합니다. 현재 대화에서 요청한 파일과 대상이 일치할 때만 로컬에서 등록된 이미지의 해시를 다시 확인하고, Figma가 발급한 일회용 주소로 이미지 바이트를 한 번 전송합니다. 이때 `mcp.figma.com`에 HTTPS로 연결할 수 있어야 합니다. 별도 Figma 토큰, 셸 명령, 브라우저 업로드, 리디렉션은 사용하지 않습니다. 실행기는 서명 주소와 전송 본문을 작업 결과에 포함하지 않습니다. CLI 자체의 대화 기록은 비공개로 관리하세요.
+
+| 결과 | 의미와 조치 |
+| --- | --- |
+| `uploadPhase=before_post` | 브리지에서 이미지 데이터를 보내지 않았습니다. `reason`으로 등록 파일, 접근 권한, 대상, 도구 응답 형식을 확인하세요. |
+| `uploadPhase=post_unconfirmed` | 전송 후 결과가 불명확합니다. 응답 상태가 있으면 `httpStatus`를 확인하고, 쓰기를 멈춘 채 같은 페이지의 신규 레이어와 대상 채움을 각각 조회하세요. |
+| `uploadPhase=placed` | Figma가 이미지 해시와 배치 노드를 반환했습니다. `nodeId`와 `visualCheck`를 확인하세요. `reported_full`은 실행기 검수 보고이고, `unverified`면 배치를 반복하지 말고 읽기 전용 검수로 보완하세요. |
+
+예약 응답 형식이나 전송 주소가 예상과 다르면 전송하지 않습니다. `unsupported_endpoint` 또는 `reservation_format`이 뜨면 서명 주소나 원본 로그를 공유하지 말고 오류 구분만 기록하세요. 이전 버전에서 결과가 불명확했던 요청은 업데이트 후에도 다시 보내지 마세요.
+
+### QA 재판정
+
+`node qa/regrade.mjs < report-input.json`으로 하나의 업무에 있는 담당자 댓글을 순서대로 대조합니다. 이전 근거를 유지하고, 중단 또는 충돌이 있으면 검토 대상으로 표시합니다. [입력 예시와 판정 기준](qa/README.md)을 확인하세요. 이 도구는 외부 연결이나 업무 변경 없이 로컬에서 실행됩니다.
 
 ## 동시 작업 처리 방식
 
@@ -182,11 +211,7 @@ node server.mjs --drafts --concurrency 2 --queue-size 16
 
 어떤 파일의 작업이 대기하는지 보려면 `node probe.mjs --call jobs`를 실행하세요. 실행 및 대기 중인 작업의 파일 별칭과 대기 순번을 확인할 수 있습니다. 같은 파일을 편집 중이면 실행 자리가 남아도 대기할 수 있습니다. 목록은 `offset`과 `limit`(기본 50, 최대 100)으로 나눠 조회합니다. `nextOffset`이 null이 될 때까지 다음 페이지를 요청할 수 있습니다. 각 페이지는 조회 시점의 대기열을 보여줍니다.
 
-반환받은 `jobId`를 저장합니다. `submittedAt`, `startedAt`, `finishedAt`은 해당 시점에 도달하면 UTC 기준 ISO 8601 문자열로 표시됩니다. 기존에 `finishedAt`을 유닉스 밀리초 정수로 읽던 클라이언트는 수정하세요. 상태가 `queued` 또는 `running`일 때는 5초 이상 간격으로 `stat`을 조회합니다. 다음 예시의 ID를 실제 값으로 바꾸면 이미 접수한 작업의 상태를 확인할 수 있습니다.
-
-```sh
-node probe.mjs --call stat '{"jobId":"00000000-0000-0000-0000-000000000000"}'
-```
+`review`와 `handoff`는 `jobs` 목록에서 접수 응답의 `queueRef`로 찾으세요. `stat`에는 접수한 `jobId`가 필요합니다. 이 ID로 이미지를 조회할 수 있으므로 공유하지 마세요. `submittedAt`, `startedAt`, `finishedAt`은 해당 시점에 도달하면 UTC 기준 ISO 8601 문자열로 표시됩니다. 기존에 `finishedAt`을 유닉스 밀리초 정수로 읽던 클라이언트는 수정하세요. 상태가 `queued` 또는 `running`일 때는 5초 이상 간격으로 `stat`을 조회합니다.
 
 - `reported_completed`는 CLI가 성공을 보고한 상태입니다. `result.report.evidence`와 노드 링크를 확인하고 Figma에서 결과를 대조하세요.
 - `partial`은 일부만 확인한 채 종료된 조회입니다. 해당 작업의 상태 조회를 멈추고 `result.reasons`와 검수 근거에서 누락된 범위를 확인하세요.

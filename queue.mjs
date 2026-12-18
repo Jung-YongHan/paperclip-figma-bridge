@@ -1,7 +1,7 @@
 // One process owns the queue. Jobs keep their own private execution context.
 // Preserve arrival order between conflicting jobs, but let independent files
 // progress even if the queue head is waiting on a long-running file operation.
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 
 const MIN_HISTORY_LIMIT = 64;
 const HISTORY_TTL_MS = 30 * 60_000;
@@ -15,7 +15,7 @@ export function queueLimits({ maxConcurrent = 2, maxQueued = 16 } = {}) {
   return { maxConcurrent, maxQueued };
 }
 
-export function createQueue({ execute, log, ...options }) {
+export function createQueue({ execute, log, onForget, ...options }) {
   const { maxConcurrent, maxQueued } = queueLimits(options);
   // A single uncertain write can cancel every waiting edit. Retain the
   // triggering result as well as the statuses for the entire batch.
@@ -31,6 +31,7 @@ export function createQueue({ execute, log, ...options }) {
       // Map entries are inserted in completion order.
       if (Date.parse(job.finishedAt) >= cutoff && history.size <= historyLimit) break;
       history.delete(id);
+      onForget?.(id);
     }
   }
 
@@ -46,7 +47,7 @@ export function createQueue({ execute, log, ...options }) {
     }
     // Diagnostics should never cause a job to run twice or hold a file lock.
     try {
-      log(JSON.stringify({ at: new Date().toISOString(), id: job.jobId, operation: job.operation, state: status }));
+      log(JSON.stringify({ at: new Date().toISOString(), id: job.queueRef ?? job.jobId, operation: job.operation, state: status }));
     } catch {}
   }
 
@@ -103,6 +104,10 @@ export function createQueue({ execute, log, ...options }) {
   function submit({ name, args, key, write, digest }) {
     if (stopped) throw Error('Shutting down.');
     const job = { jobId: randomUUID(), operation: name, status: 'queued', submittedAt: new Date().toISOString() };
+    // The shared connection has no authenticated per-agent identity. Only the
+    // submitter receives the random job ID needed for image access. A separate
+    // public reference correlates queue rows and logs without granting access.
+    if (name === 'review' || name === 'handoff') job.queueRef = 'q_' + randomBytes(12).toString('hex');
     if (name !== 'who') job.file = args.file || 'test';
     const item = { job, key, write, args, digest };
     if (waiting.length >= maxQueued && !eligible(item, waiting.length))
@@ -130,8 +135,8 @@ export function createQueue({ execute, log, ...options }) {
   }
 
   // Never include the private target key, job arguments or runner output.
-  function summary({ jobId, operation, status, submittedAt, file, startedAt }) {
-    const view = { jobId, operation, status, submittedAt };
+  function summary({ jobId, queueRef, operation, status, submittedAt, file, startedAt }) {
+    const view = { ...(queueRef ? {queueRef} : {jobId}), operation, status, submittedAt };
     if (file !== undefined) view.file = file;
     if (startedAt !== undefined) view.startedAt = startedAt;
     return view;

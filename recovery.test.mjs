@@ -3,11 +3,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, readdirSync, existsSync, writeFileSync,
+  readFileSync, lstatSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createExecutor, runAgy } from './server.mjs';
+import { changeFile } from './files.mjs';
 
 const fileUrl = 'https://www.figma.com/design/ExampleKey/Bridge-Design';
 const nodeId = '10:1';
@@ -61,7 +63,14 @@ function spill(index, tool, bytes, id='10:1') {
 
 emit('init', { cwd });
 let response;
-if(VIEW_MODE.startsWith('media')){
+if (VIEW_MODE.startsWith('inline-')) {
+  const content={type:'image',mimeType:'image/png',nodeId:'10:1',data:PNG};
+  const params={fileKey:'ExampleKey',nodeId:'10:1'};
+  step(1,'mcp_figma_get_metadata',params,'<frame id="10:1"/>');
+  step(2,'mcp_figma_get_screenshot',params,VIEW_MODE==='inline-text'?JSON.stringify(content):{content:[content]});
+  response={outcome:'completed',metadata:'complete',pixels:'full',figmaUrl:FILE_URL+'?node-id=10-1',
+    tools:['get_metadata','get_screenshot'],evidence:VIEW_EVIDENCE};
+}else if(VIEW_MODE.startsWith('media')){
   const ids=['10:1','10:2','10:3','10:4'];
   const visual=OPERATION==='review';
   if(readdirSync(cwd).includes('10-1.png')){
@@ -96,11 +105,11 @@ if(VIEW_MODE.startsWith('media')){
   response = { views: [{ nodeId: '10:1', evidence: VIEW_EVIDENCE }] };
 } else {
   assert.deepEqual(readdirSync(cwd), []);
-  assert.ok(OPERATION === 'peek' || OPERATION === 'review');
+  assert.ok(['peek','review','handoff'].includes(OPERATION));
   spill(4, 'get_metadata', '<frame id="10:1" width="3" height="3" x="0" y="0" name="untrusted-note">' +
     '<text id="10:2" x="0" y="0" width="2" height="1" /></frame>');
   const tools = ['get_metadata'];
-  if (OPERATION === 'review') {
+  if (OPERATION !== 'peek') {
     spill(5, 'get_screenshot', Buffer.from(PNG, 'base64'));
     tools.push('get_screenshot');
   }
@@ -113,7 +122,7 @@ if(VIEW_MODE.startsWith('media')){
 emit('result', { status: 'SUCCESS', response: JSON.stringify(response) });
 `;
 
-async function fixture(t, viewMode) {
+async function fixture(t, viewMode, hold = false) {
   const base = mkdtempSync(join(realpathSync.native(tmpdir()), 'recovery-test-'));
   const home = join(base, 'home'), root = join(base, 'bridge');
   for (const path of [home, root]) mkdirSync(path, { mode: 0o700 });
@@ -121,7 +130,11 @@ async function fixture(t, viewMode) {
   writeFileSync(cliPath, cli, { mode: 0o600 });
   const logs = [], runs = [], received = [];
   const config = { version: 1, port: 17831, token: 'b'.repeat(64), fileUrl, agyPath: cliPath };
-  function runner(prompt, cfg, operation, signal, context) {
+  const gate = Promise.withResolvers();
+  if (!hold) gate.resolve();
+  async function runner(prompt, cfg, operation, signal, context) {
+    await gate.promise;
+    signal.throwIfAborted();
     function launch(program, args, opts) {
       assert.equal(program, cliPath);
       assert.equal(opts.shell, false);
@@ -134,11 +147,15 @@ async function fixture(t, viewMode) {
     return runAgy(prompt, cfg, operation, signal, { ...context, home, launch });
   }
   const server = createExecutor(config, { root, runner, log: line => logs.push(line) });
+  async function stop() {
+    gate.resolve();
+    if (!server.listening) return;
+    await server.stopJobs();
+    await new Promise(resolve => server.close(resolve));
+  }
   t.after(async () => {
-    try {
-      await server.stopJobs();
-      await new Promise(resolve => server.close(resolve));
-    } finally { rmSync(base, { recursive: true, force: true }); }
+    try { await stop(); }
+    finally { rmSync(base, { recursive: true, force: true }); }
   });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -146,7 +163,7 @@ async function fixture(t, viewMode) {
   });
   config.port = server.address().port;
   let id = 0;
-  async function call(name, args) {
+  async function call(name, args = {}, expectedError = false) {
     const response = await fetch('http://127.0.0.1:' + config.port + '/mcp', {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5_000),
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + config.token },
@@ -154,7 +171,7 @@ async function fixture(t, viewMode) {
     });
     assert.equal(response.status, 200);
     const { result } = await response.json();
-    assert.ok(!result.isError, result.content[0].text);
+    assert.equal(Boolean(result.isError), expectedError, result.content[0].text);
     received.push(result);
     const [text, ...images] = result.content;
     assert.equal(text.type, 'text');
@@ -163,6 +180,9 @@ async function fixture(t, viewMode) {
   }
   async function run(name,sections) {
     const { job: { jobId } } = await call(name, { file: 'test', nodeId, sections });
+    return poll(jobId);
+  }
+  async function poll(jobId) {
     assert.ok(jobId);
     const deadline = Date.now() + 12_000;
     while (Date.now() < deadline) {
@@ -181,7 +201,7 @@ async function fixture(t, viewMode) {
     assert.ok(!publicData.includes(base));
     assert.doesNotMatch(publicData, /file:\/\/|\.gemini|\.system_generated|output\.txt|untrusted-note/);
   }
-  return { call, run, runs, checkCleanup };
+  return { call, run, runs, checkCleanup, root, config, logs, resume:gate.resolve, poll, stop };
 }
 
 test('recover metadata and an actual viewed PNG from verified child CLI spills through MCP', async t => {
@@ -260,4 +280,110 @@ test('missing viewer evidence retains two inline sections without claiming the r
   assert.deepEqual(review.result.recoveryDetails.filter(d=>d.reason==='no_call').map(d=>d.nodeId),['10:1','10:3']);
   assert.equal(runs.length,2);
   checkCleanup();
+});
+
+test('parallel reviews expose separate PNGs only by private job ID and only on demand', async t => {
+  const {call, poll, root, logs, resume, stop} = await fixture(t, 'read', true);
+  const stat = async (jobId, imageMode) => (await call('stat', {jobId, imageMode})).job;
+  const first = (await call('review', {nodeId})).job;
+  const second = (await call('review', {nodeId})).job;
+  const handoff = (await call('handoff', {nodeId})).job;
+  const pending = (await call('jobs')).job;
+  assert.deepEqual([pending.activeJobs, pending.queuedJobs], [2, 1]);
+  const requests = [first, second, handoff];
+  assert.equal(new Set(requests.map(job => job.queueRef)).size, 3);
+  for (const {jobId, queueRef} of requests) {
+    assert.ok(queueRef && queueRef !== jobId);
+    assert.ok(pending.items.some(item => item.queueRef === queueRef && !Object.hasOwn(item,'jobId')));
+    assert.ok(!JSON.stringify(pending).includes(jobId));
+    const waiting = await stat(jobId,'file');
+    assert.equal(waiting.imageStatus, 'pending');
+    assert.equal(waiting.imageFiles, undefined);
+    await call('stat', {jobId:queueRef, imageMode:'file'}, true);
+  }
+  resume();
+  const done = await Promise.all(requests.map(job => poll(job.jobId)));
+  const work = join(root, 'work');
+  assert.deepEqual(readdirSync(work), []);
+  await call('stat', {jobId:first.jobId, imageMode:'file', includeImages:true}, true);
+  await call('stat', {jobId:first.jobId, imageMode:'file', path:'other.png'}, true);
+  assert.deepEqual(readdirSync(work), []);
+  const previews = await Promise.all(requests.map(job => stat(job.jobId,'file')));
+  const paths = previews.map((reply,i) => {
+    assert.equal(reply.jobId, requests[i].jobId);
+    assert.equal(reply.status, done[i].status);
+    assert.equal(reply.imageStatus, 'ready');
+    assert.ok(Date.parse(reply.imageExpiresAt) > Date.now());
+    assert.ok(Date.parse(reply.imageExpiresAt) <= Date.now()+300_000);
+    assert.deepEqual(reply.imageFiles.map(f=>f.nodeId), [nodeId]);
+    assert.equal(reply.result, undefined);
+    const path = reply.imageFiles[0].path;
+    assert.equal(realpathSync.native(path), path);
+    assert.ok(path.startsWith(work+'/'));
+    assert.equal(lstatSync(dirname(path)).mode & 0o777, 0o700);
+    assert.equal(lstatSync(path).mode & 0o777, 0o400);
+    assert.equal(readFileSync(path).toString('base64'), base64);
+    return path;
+  });
+  assert.equal(new Set(paths.map(p=>dirname(p))).size, requests.length);
+  assert.deepEqual(await stat(first.jobId,'file'), previews[0]);
+  assert.equal((await stat(first.jobId,'release')).imageStatus, 'released');
+  assert.equal(existsSync(paths[0]), false);
+  const released = await stat(first.jobId,'file');
+  assert.equal(released.imageStatus, 'unavailable');
+  assert.equal(released.imageFiles, undefined);
+  assert.deepEqual((await call('stat',{jobId:first.jobId,includeImages:true})).images, []);
+  assert.equal(readFileSync(paths[1]).toString('base64'), base64);
+  assert.deepEqual(await stat(second.jobId), done[1]);
+  const publicData = JSON.stringify([pending, done, await stat(second.jobId), logs]);
+  for (const {jobId} of requests) assert.ok(!JSON.stringify(logs).includes(jobId));
+  assert.ok(!publicData.includes(root) && !publicData.includes(base64));
+  await stop();
+  assert.deepEqual(readdirSync(work), []);
+});
+
+for (const mode of ['inline-text','inline-object']) {
+  test('cache a complete '+mode+' target without launching another viewer',async t=>{
+    const {call, run, runs}=await fixture(t,mode);
+    const {jobId,status,result}=await run('review');
+    assert.equal(status,'reported_completed');
+    assert.equal(result.report.pixels,'full');
+    assert.equal(result.recovery.files,0);
+    assert.equal(result.recovery.viewed,0);
+    assert.equal(runs.length,1);
+    assert.deepEqual(result.imageNodes,[nodeId]);
+    const {job}=await call('stat',{jobId,imageMode:'file'});
+    assert.equal(readFileSync(job.imageFiles[0].path).toString('base64'),base64);
+    await call('stat',{jobId,imageMode:'release'});
+    assert.equal(existsSync(job.imageFiles[0].path),false);
+  });
+}
+
+test('temporary PNGs include the requested reference but never incidental sections', async t => {
+  const {call, poll, run} = await fixture(t, 'media');
+  const onlyTarget = await run('review',['10:2','10:3','10:4']);
+  const {job:{jobId}} = await call('review',{nodeId, compareId:'10:3'});
+  await poll(jobId);
+  for (const [id, ids] of [[onlyTarget.jobId,[nodeId]], [jobId,[nodeId,'10:3']]]) {
+    const {job} = await call('stat',{jobId:id,imageMode:'file'});
+    assert.deepEqual(job.imageFiles.map(f=>f.nodeId),ids);
+    assert.equal(new Set(job.imageFiles.map(f=>f.path)).size, ids.length);
+    await call('stat',{jobId:id,imageMode:'release'});
+    for (const f of job.imageFiles) assert.equal(existsSync(f.path),false);
+  }
+});
+
+test('reassigning an alias invalidates previews and inline PNGs', async t => {
+  const {call, poll, config, root} = await fixture(t, 'read');
+  config.fileUrl = fileUrl.replace('ExampleKey','DefaultKey');
+  changeFile(root,config,'add','sample',fileUrl);
+  const {job:{jobId}} = await call('review',{file:'sample',nodeId});
+  await poll(jobId);
+  const request = {jobId,imageMode:'file'};
+  const {job:{imageFiles:[{path}]}} = await call('stat',request);
+  changeFile(root,config,'remove','sample');
+  changeFile(root,config,'add','sample',fileUrl.replace('ExampleKey','NewExample'));
+  assert.equal((await call('stat',request)).job.imageFiles,undefined);
+  assert.equal(existsSync(path),false);
+  assert.deepEqual((await call('stat',{jobId,includeImages:true})).images,[]);
 });

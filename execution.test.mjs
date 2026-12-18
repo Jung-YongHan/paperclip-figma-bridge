@@ -73,7 +73,7 @@ test('write completion needs exact tool, correct file, node and a consistent res
   assert.equal(response({},'proto',{links:[{from:'4:2'}]}).ok,true);
   assert.equal(response({figmaUrl:fileUrl},'tokens').ok,true);
   assert.equal(response({tools:['upload_assets']},'place').ok,false);
-  assert.equal(response({tools:['upload_assets','get_screenshot']},'place').ok,true);
+  assert.equal(response({tools:['upload_assets','get_screenshot']},'place').ok,false);
   for(const output of ['malformed',JSON.stringify({status:'ERROR',response:good})])
     assert.equal(parseReport(output,config,'edit').outcomeUnknown,true);
 });

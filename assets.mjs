@@ -161,6 +161,10 @@ function entry(folder, name) {
 }
 
 // Compare the registered bytes at dispatch with the digest at submission.
+export function loadAsset(root, name) {
+  const {data,meta,ext}=entry(registry(root),name);
+  return {data,meta,ext};
+}
 export function assetDigest(root, name) {
   return entry(registry(root), name).meta.sha256;
 }

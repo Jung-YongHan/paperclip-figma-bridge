@@ -1,6 +1,7 @@
 // A file path in a prompt, layer name or model report is never authority.
 // Retain only completed, scoped tool events from this specific CLI process.
 import {join} from 'node:path';
+import {ticketReader} from './upload.mjs';
 import {homedir} from 'node:os';
 import {realpathSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
@@ -219,6 +220,7 @@ export function traceReader({cwd,config,args,operation,viewFiles,home=homedir(),
   const allowed=new Set([args.nodeId,args.compareId,...(args.sections||[])].filter(Boolean));
   const servers=config.figmaServerName?[config.figmaServerName.toLowerCase()]:serverNames;
   let buffer='',size=0,id,root,terminal='',invalid=false,legacy=false,linesRead=0,matched=0,rejected=0,inlineBudget=24*MiB;
+  const upload=operation==='place'?ticketReader(config,args,servers):null;
   const steps=new Set(), files=[], seen=new Set();
   const receipts=new Map();
   let viewProblem;
@@ -226,6 +228,7 @@ export function traceReader({cwd,config,args,operation,viewFiles,home=homedir(),
     const info=s.tool_info, name=s.tool_name, index=s.step_index;
     if(!Number.isSafeInteger(index)||index<0||index>100000||steps.has(index)||steps.size>=256){invalid=true;return;}
     steps.add(index);
+    if(upload){upload.step(s);return}
     if(viewFiles){
       const {problem,nodeId,status}=viewerReceipt(s,viewFiles,work,cwd);
       if(problem){viewProblem ||= problem;return;}
@@ -251,13 +254,18 @@ export function traceReader({cwd,config,args,operation,viewFiles,home=homedir(),
     const nodeId=typeof input.nodeId==='string'?input.nodeId.replace('-',':'):'';
     if(!allowed.has(nodeId)||input.fileKey!==key|| (operation==='peek'&&tool==='get_screenshot'))return;
     matched++;
-    const candidate=artifact(root,index,tool,info.output);
+    // A typed MCP result is an in-memory candidate only. Never interpret
+    // properties of an object as filesystem hints.
+    const typed=tool==='get_screenshot' && info.output!=null && typeof info.output==='object';
+    const candidate=typed ? {source:'inline',implicit:true,memoryOnly:true}
+      : artifact(root,index,tool,info.output);
     if(files.length>=32){rejected++;return;}
     let inline;
-    if(candidate.implicit && typeof info.output==='string' && /^\s*(?:<|[\[{]|Created At:|iVBORw0KGgo|data:image\/png)/.test(info.output)){
-      const length=Buffer.byteLength(info.output);
+    const value=typed ? JSON.stringify(info.output) : info.output;
+    if(candidate.implicit && typeof value==='string' && /^\s*(?:<|[\[{]|Created At:|iVBORw0KGgo|data:image\/png)/.test(value)){
+      const length=Buffer.byteLength(value);
       if(length<=Math.min(inlineBudget,12*MiB)){
-        inline=Buffer.from(info.output);inlineBudget-=length;
+        inline=Buffer.from(value);inlineBudget-=length;
       }
     }
     files.push({candidate,tool,nodeId,inline});
@@ -278,7 +286,7 @@ export function traceReader({cwd,config,args,operation,viewFiles,home=homedir(),
     } else if(event.event==='step_update'){
       const s=event.step_update;
       if(!id||s?.conversation_id!==id || (event.conversation_id!=null&&event.conversation_id!==id)){invalid=true;return;}
-      if((s.state==='DONE'||(viewFiles && s.state==='ERROR')) && s.step_type==='tool' && !invalid)toolStep(s);
+      if((s.state==='DONE'||(viewFiles && s.state==='ERROR')||(upload && ['ERROR','FAILED','CANCELLED'].includes(s.state))) && s.step_type==='tool' && !invalid)toolStep(s);
     } else if(event.event==='result'){
       const res=event.result;
       if(!id||res?.conversation_id!==id||res.status!=='SUCCESS'||res.error||
@@ -303,6 +311,7 @@ export function traceReader({cwd,config,args,operation,viewFiles,home=homedir(),
     finish(){
       line(buffer);
       const valid=!!(terminal && id && !invalid);
+      if(upload)return {out:'',reservation:upload.finish(valid,valid?JSON.parse(terminal).response:null)};
       return {out:(valid || (legacy && linesRead===1))?terminal:'{}',seen:valid && !viewProblem?seen:new Set(),
         viewTrace:viewFiles?{receipts,problem:valid?viewProblem:'invalid_trace'}:undefined,
         collect(result){
@@ -313,7 +322,26 @@ export function traceReader({cwd,config,args,operation,viewFiles,home=homedir(),
           for(const {candidate,tool,nodeId,inline} of files){
             let {source,path,reason,implicit}=candidate;
             const needed=needsRecovery(result,args,tool,nodeId);
-            if(implicit && !needed)continue;
+            if(implicit && !needed){
+              // A successful inline review may already contain the target
+              // PNG. Save that exact payload without reading any step files
+              // or running an extra viewer that could change its coverage.
+              if(inline && inline.length<=budget && tool==='get_screenshot' &&
+                result?.report?.outcome==='completed' &&
+                ((nodeId===args.nodeId && result.report.pixels==='full') ||
+                  (nodeId===args.compareId && result.report.referencePixels==='full'))){
+                try {
+                  const {png}=parsePayload(inline,tool,nodeId);
+                  if(png){
+                    snapshots.push({nodeId,tool,png,previewOnly:true});
+                    details.push({nodeId,tool,source:'inline',reason:'decoded'});
+                    stats.images++;
+                    budget-=inline.length;
+                  }
+                } catch { /* Image bytes are optional. No disk fallback here. */ }
+              }
+              continue;
+            }
             // Keep the normal inline section evidence. A failed second viewer
             // must not remove a section already covered in this same review.
             // The root and reference always have their own full-image gate.
@@ -334,6 +362,7 @@ export function traceReader({cwd,config,args,operation,viewFiles,home=homedir(),
               }catch{}
             }
             if(!parsed){
+              if(candidate.memoryOnly){stats.rejected++;report('invalid_payload');continue;}
               let bytes;
               const read=target=>readSpill({path:target,roots:[root],startedAt,maxBytes:Math.min(12*MiB,budget)});
               try{

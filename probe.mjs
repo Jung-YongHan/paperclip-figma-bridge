@@ -13,6 +13,8 @@ export async function probe(rpc, argv, { log = console.log, sleep = wait } = {})
   function print(data) {
     const url = data.result?.report?.figmaUrl;
     log(JSON.stringify(data, (key, value) => {
+      if (key === 'path' || (key === 'jobId' && (data.queueRef || data.imageStatus ||
+          ['review','handoff'].includes(data.operation)))) return '[private]';
       if (typeof value !== 'string' || (key === 'sha256' && op === 'assets')) return value;
       if (key === 'figmaUrl') {
         // Keep a useful node reference without printing the private file key.

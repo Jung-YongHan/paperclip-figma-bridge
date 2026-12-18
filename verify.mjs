@@ -4,7 +4,7 @@ import { toolList, validate } from './actions.mjs';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 
-export const VERSION = '0.4.4';
+export const VERSION = '0.4.6';
 const usage = 'node verify.mjs [--read [NODE_ID] | --parallel-read NODE_A NODE_B | --inspect FILE NODE_ID [SECTION_ID ...] | --inspect-brief FILE NODE_ID [SECTION_ID ...] | --review-brief FILE NODE_ID [SECTION_ID ...] | --test-write]';
 const nodePattern = /^\d{1,18}:\d{1,18}$/;
 export class Stop extends Error {}
@@ -141,7 +141,8 @@ export async function verify(rpc,mode='',{log=console.log,sleep=wait,readNode,se
     const start=started || await call(name,args);
     const jobId=start.jobId;
     check(/^[a-f0-9-]{36}$/.test(jobId),'Invalid job ID');
-    if (!brief) log(name+' · '+jobId);
+    if (!brief) log(name+' · '+(['review','handoff'].includes(name)
+      ? (/^q_[a-f0-9]{24}$/.test(start.queueRef) ? start.queueRef : 'private job') : jobId));
     for(let i=0;i<1400;i++){
       await sleep(5000);
       const r=await call('stat',{jobId});
@@ -158,8 +159,9 @@ export async function verify(rpc,mode='',{log=console.log,sleep=wait,readNode,se
         check(r.file === file && nodeOf(r.result.report) === readNode, 'Mismatched file or node ID.');
         return r.result.report;
       }
-      check(complete,
-        name+' incomplete. Inspect the job with node probe.mjs --call stat \'{"jobId":"'+jobId+'"}\'. Do not repeat writes.');
+      check(complete, ['review','handoff'].includes(name)
+        ? 'Review incomplete. Check the reported evidence and inspect the file. Do not repeat writes.'
+        : name+' incomplete. Inspect the job with node probe.mjs --call stat \'{"jobId":"'+jobId+'"}\'. Do not repeat writes.');
       const recovery = recoveryCounts(r.result.recovery);
       log(name+' · reported_completed'+(recovery ? ' · '+recovery : ''));
       return r.result.report;
@@ -189,7 +191,7 @@ export async function verify(rpc,mode='',{log=console.log,sleep=wait,readNode,se
     log(brief ? (reviewOnly ? 'Review ' : 'Inspect ')+VERSION+' · target='+readNode : 'Inspect · '+file+' · '+readNode);
     const metadata = reviewOnly || await job('peek', target);
     const review = await job('review', target);
-    check(metadata && review, brief ? 'Inspection incomplete.' : 'Inspection incomplete. Check the reported evidence and job IDs.');
+    check(metadata && review, brief ? 'Inspection incomplete.' : 'Inspection incomplete. Check the reported evidence and queue references.');
     if (!brief) log('Inspection reported completed · ' + file + ' · ' + readNode);
     return;
   }
