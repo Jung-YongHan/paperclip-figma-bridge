@@ -2,6 +2,7 @@
 // Never copy a ticket, CLI output, exception, hash, or HTTP body to a public job.
 import {request} from 'node:https';
 import {randomBytes, createHash} from 'node:crypto';
+import {validatePage,verifyRead} from './placement-read.mjs';
 import {loadAsset} from './assets.mjs';
 
 const node = s => typeof s === 'string' && /^\d{1,18}:\d{1,18}$/.test(s);
@@ -172,7 +173,7 @@ export function ticketReader(cfg,args,servers){
       const r=typeof answer==='string'?JSON.parse(answer.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi,'')):answer;
       if(!object(r)||r.reserved!==true||r.error||Object.keys(r).length!==1)return {reason:'unconfirmed_reservation'};
     }catch{return {reason:'unconfirmed_reservation'}}
-    return {ticket};
+    return {ticket,server,page};
   }};
 }
 
@@ -225,12 +226,40 @@ function receiptCheck(condition,code){
 }
 
 export function placement(receipt,cfg,args){
+  return parsePlacement(receipt,cfg,args,false);
+}
+function parsePlacement(receipt,cfg,args,allowMissing,page){
   const ids=new Set(),hashes=new Set();
+  let candidate;
   function scan(o,depth=0,allowId=false){
     receiptCheck(depth<=5 && object(o),'receipt_shape');
-    receiptCheck(!o.error && !o.isError && o.ok!==false && o.success!==false,'receipt_failure');
+    receiptCheck(!o.error && !o.isError && !o.denied && o.ok!==false && o.success!==false,'receipt_failure');
     receiptCheck(o.fileKey==null || o.fileKey===keyOf(cfg),'receipt_scope');
     receiptCheck(!/error|failed|denied|pending|cancel|partial|blocked/i.test(o.status||''),'receipt_failure');
+    if(allowMissing){
+      receiptCheck(o.status==null||/^(success|ok|completed|placed|200)$/i.test(o.status),'receipt_failure');
+      // Unknown target fields or hidden conflicting results must not be
+      // treated as an omitted node identifier.
+      for(const [key,value] of Object.entries(o)){
+        if(value==null)continue;
+        if(['pageId','targetPageId','currentPageId'].includes(key)){
+          receiptCheck(node(page)&&page===value,'receipt_scope');
+          continue;
+        }
+        if(node(value)){
+          // An unfamiliar field is never a source of authority. In a flat,
+          // successful response it can constrain (never select) the read.
+          receiptCheck(depth===0&&o.success===true&&candidate===undefined&&
+            /^(?:id|[a-z0-9_]*(?:node|frame)[a-z0-9_]*)$/i.test(key)&&
+            !/error|reject|fail|cancel|source|parent|previous|old|deleted/i.test(key)&&
+            Object.values(o).every(v=>v===null||typeof v!=='object'),'receipt_shape');
+          candidate=value;
+          continue;
+        }
+        if(['placement','placements','result','data','node','frame','createdNode','placedNode','targetNode','image','createdNodes','results'].includes(key))continue;
+        receiptCheck(typeof value!=='object'&&!/(^id$|node|frame|pageId|errorCode|errors|failure|reject|cancel|blocked)/i.test(key),'receipt_shape');
+      }
+    }
     if(o.imageHash!=null){receiptCheck(typeof o.imageHash==='string'&&/^[0-9a-f]{32,128}$/i.test(o.imageHash),'receipt_invalid_hash');hashes.add(o.imageHash)}
     for(const k of ['nodeId','frameId','targetNodeId','createdNodeId','placedNodeId','newNodeId',...(allowId?['id']:[])]){
       if(o[k]!=null){receiptCheck(node(o[k]),'receipt_invalid_node');ids.add(o[k])}
@@ -247,6 +276,7 @@ export function placement(receipt,cfg,args){
   }
   scan(receipt);
   receiptCheck(hashes.size===1,hashes.size?'receipt_multiple_hashes':'receipt_missing_hash');
+  if(allowMissing&&ids.size===0)return {hash:[...hashes][0].toLowerCase(),candidate};
   receiptCheck(ids.size===1,ids.size?'receipt_multiple_nodes':'receipt_missing_node');
   const [id]=ids;
   receiptCheck(!args.nodeId||args.nodeId===id,'receipt_target');
@@ -261,16 +291,21 @@ const uncertain=(code,status)=>({ok:false,outcomeUnknown:true,uploadPhase:'post_
 
 // The callback returns a capability only within this invocation. No raw
 // result from either the model or the network crosses the job boundary.
-export async function placeImage({root,args,cfg,digest,signal,stillCurrent,reserve,review,send}){
-  let posted=false,id;
+export async function placeImage({root,args,cfg,digest,signal,stillCurrent,reserve,review,send,snapshot,readback}){
+  let posted=false,id,baseline,confirmedByRead=false;
   try{
     if(signal.aborted||!stillCurrent())return before('registration_changed');
+    if(!args.nodeId&&snapshot){
+      try{baseline=validatePage(await snapshot())}catch{return before('inventory_unavailable')}
+      if(baseline.ids.length>=512||signal.aborted||!stillCurrent())return before('inventory_unavailable');
+    }
     const result=await reserve(uploadPrompt(cfg,args));
     if(!validUrl(result?.ticket)){
       const failure=before(pickReason(result?.reason));
       if(failure.reason==='unexpected_tool' && toolChecks.has(result?.toolCheck))failure.toolCheck=result.toolCheck;
       return failure;
     }
+    if(baseline&&(result.page&&baseline.pageId!==result.page||result.server!==(cfg.figmaServerName||'figma').toLowerCase()))return before('scope_mismatch');
     const asset=loadAsset(root,args.asset);
     if(signal.aborted || !stillCurrent() || digest!==asset.meta.sha256 ||
       digest!==createHash('sha256').update(asset.data).digest('hex'))return before('registration_changed');
@@ -278,8 +313,32 @@ export async function placeImage({root,args,cfg,digest,signal,stillCurrent,reser
     const receipt=await submitOnce(result.ticket,asset,signal,send);
     if(!(receipt.status>=200&&receipt.status<300))return uncertain('http_status',receipt.status);
     try{id=placement(receipt.body,cfg,args)}catch(error){
-      return {...uncertain('unrecognized_placement',receipt.status),
+      const failure={...uncertain('unrecognized_placement',receipt.status),
         receiptCheck:error instanceof ReceiptCheckError?error.code:'receipt_shape'};
+      if(failure.receiptCheck!=='receipt_missing_node'||receipt.status!==200||!readback)return failure;
+      if(!result.server||(!args.nodeId&&!baseline)||(args.nodeId&&!node(result.page)))
+        return {...failure,readbackCheck:'missing_scope'};
+      let stage='receipt_shape';
+      try{
+        const {hash,candidate}=parsePlacement(receipt.body,cfg,args,true,result.page??baseline?.pageId);
+        // Only compare identifiers computed from the exact submitted bytes.
+        // The Figma image fill must independently match their SHA-1.
+        const fillHash=createHash('sha1').update(asset.data).digest('hex');
+        if(hash!==fillHash&&hash!==digest)return {...failure,readbackCheck:'digest_mismatch'};
+        stage='registration_changed';
+        if(signal.aborted||!stillCurrent())return {...failure,readbackCheck:stage};
+        stage='read_unavailable';
+        const observed=await readback(args.nodeId,baseline,result.server);
+        stage='registration_changed';
+        if(signal.aborted||!stillCurrent()||loadAsset(root,args.asset).meta.sha256!==digest)
+          return {...failure,readbackCheck:stage};
+        stage='node_mismatch';
+        id=verifyRead(observed,args.nodeId,baseline,result.page,fillHash);
+        if(candidate!==undefined&&candidate!==id)return {...failure,readbackCheck:'node_mismatch'};
+        confirmedByRead=true;
+      }catch(error){
+        return {...failure,readbackCheck:error instanceof ReceiptCheckError?error.code:stage};
+      }
     }
   }catch{return posted?uncertain('transport_interrupted'):before('reservation_or_asset_failed')}
   const figmaUrl=cfg.fileUrl+'?node-id='+id.replace(':','-');
@@ -296,8 +355,9 @@ export async function placeImage({root,args,cfg,digest,signal,stillCurrent,reser
       seen=tools.includes('get_screenshot')&&r?.ok===true&&r.report?.figmaUrl===figmaUrl&&r.report?.pixels==='full'&&r.report?.metadata==='complete';
     }
   }catch{}
-  const evidence='Figma returned a placement for node '+id+'. '+(seen?'Full screenshot and metadata reported.':'Visual verification incomplete. Inspect this node, never repeat the upload.');
-  return {ok:true,uploadPhase:'placed',nodeId:id,visualCheck:seen?'reported_full':'unverified',
+  if(confirmedByRead&&!tools.includes('use_figma'))tools.unshift('use_figma');
+  const evidence=(confirmedByRead?'Figma POST hash and independent node read agree for ':'Figma returned a placement for node ')+id+'. '+(seen?'Full screenshot and metadata reported.':'Visual verification incomplete. Inspect this node, never repeat the upload.');
+  return {ok:true,uploadPhase:'placed',nodeId:id,...(confirmedByRead?{placementProof:'post_and_readback'}:{}),visualCheck:seen?'reported_full':'unverified',
     verification:seen?'receipt and agent-reported visual review':'receipt only; visual review required',
     ...(seen?{}:{warnings:['IMAGE_VIEW_UNVERIFIED']}),
     report:{outcome:'completed',tools,figmaUrl,evidence}};

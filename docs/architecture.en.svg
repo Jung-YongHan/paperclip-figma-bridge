@@ -160,16 +160,17 @@
 <path d="M729 706V757H1307V706" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
 <path d="M1344 706V805H690V706" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
 <text x="1018" y="746" fill="#007668" font-size="16" font-weight="700" text-anchor="middle">HTTPS POST  ·  Registered image bytes once</text>
-<text x="1018" y="794" fill="#007668" font-size="15" font-weight="650" text-anchor="middle">Private receipt  ·  Node ID + image hash</text>
+<text x="1018" y="794" fill="#007668" font-size="15" font-weight="650" text-anchor="middle">Node + hash from receipt or verified readback</text>
 <rect x="26" y="737" width="250" height="106" rx="9" fill="#ebf0ff" stroke="#3b55bd" />
 <rect x="28" y="747" width="4" height="86" rx="2" fill="#3b55bd" stroke="none" />
 <text x="41" y="763" fill="#3b55bd" font-size="17" font-weight="700" text-anchor="start">Placement status</text>
 <text x="41" y="787" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">before_post · toolCheck</text>
 <text x="41" y="807" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">post_unconfirmed · receiptCheck</text>
 <text x="41" y="827" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">placed + visualCheck</text>
-<rect x="315" y="737" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
-<text x="330" y="763" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">Follow-up</text>
-<text x="330" y="787" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Check receipt and node</text>
+<rect x="315" y="737" width="250" height="106" rx="9" fill="#ebf0ff" stroke="#3b55bd" />
+<rect x="317" y="747" width="4" height="86" rx="2" fill="#3b55bd" stroke="none" />
+<text x="330" y="763" fill="#3b55bd" font-size="17" font-weight="700" text-anchor="start">Follow-up</text>
+<text x="330" y="787" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">placementProof</text>
 <text x="330" y="807" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Review via CLI if placed</text>
 <text x="330" y="827" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Never retry an unclear write</text>
 <path d="M639 706V805H565" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>

@@ -33,7 +33,7 @@ async function fixture(t, options = {}) {
     if (options.hold) await new Promise(r => { finish = r; });
     return { ok: true, report: { outcome: 'completed', tools: ['whoami'], evidence: 'fake', figmaUrl: null }, verification: 'fake for tests only' };
   };
-  const s = createExecutor(config, { drafts: options.drafts, runner, root, log: () => {} });
+  const s = createExecutor(config, { drafts: options.drafts, runner, placementRead:options.placementRead, root, log: () => {} });
   await new Promise((r,j) => { s.once('error',j); s.listen(config.port,'127.0.0.1',r); });
   t.after(async () => { finish?.(); await new Promise(r => s.close(r)); });
   const url = 'http://127.0.0.1:' + config.port + '/mcp';
@@ -165,7 +165,11 @@ test('registered aliases, read-only default and serial writes select the correct
 });
 test('reservation never receives asset bytes or a path, failure before POST leaves no staged image',async t=>{
   let staged,files,body;
-  const {root,call}=await fixture(t,{drafts:true,run:async(p,c,n,s,ctx)=>{
+  const placementRead=async(_runner,_cfg,_signal,dir)=>{
+    assert.deepEqual(readdirSync(dir),[]);
+    return {pageId:'0:1',ids:[]};
+  };
+  const {root,call}=await fixture(t,{drafts:true,placementRead,run:async(p,c,n,s,ctx)=>{
     staged=ctx.cwd;files=readdirSync(staged);body=p;
     throw Error('simulated interruption');
   }});

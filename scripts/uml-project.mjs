@@ -17,7 +17,7 @@ const notes=[
   ['Verify viewer evidence and check digits for supported images.','뷰어의 이미지 열람 증거를 확인합니다. 지원하는 이미지에는 확인 숫자를 사용합니다.'],
   ['Agents can view temporary PNGs and release them immediately.','에이전트가 임시 PNG를 열람한 뒤 즉시 해제할 수 있습니다.'],
   ['The CLI reserves the upload. The bridge sends the image once.','CLI가 업로드를 예약하고 브리지가 이미지 본문을 한 번 전송합니다.'],
-  ['Preload approved schemas, supply description and classify rejected tool events.','허용한 도구의 스키마를 미리 불러오고 필수 설명과 도구 거부 사유를 확인합니다.']
+  ['Check the reservation and confirm hash-only responses through an independent read.','예약 검사를 수행하고 이미지 해시만 반환되면 별도 조회로 배치를 확인합니다.']
 ];
 
 function snapshot(owner,release,t,brand,first){
@@ -82,7 +82,7 @@ function snapshot(owner,release,t,brand,first){
   edge('place','upload',i>=9?t('Verified image','검증된 이미지'):t('Staged copy','임시 사본'),status(0,[9,10]));
   edge('upload','endpoint',i>=9?'HTTPS POST':'upload_assets',i>=9?status(9):'limit');
   edge('endpoint','design',t('Image fill','이미지 채움'));
-  const msg=i>=10?t('Optional eager loading. Check description and the exact code. Inspect toolCheck before posting.','선택적 사전 로딩. 설명과 검사 코드를 대조합니다. 전송 전 오류는 toolCheck로 구분합니다.'):i>=9?t('The CLI calls upload_assets. The bridge sends the image. Check visualCheck after placement.','CLI가 upload_assets로 주소를 받으면 브리지가 전송합니다. 배치 후 visualCheck를 확인합니다.'):
+  const msg=i>=10?t('Check code and description. Match the POST hash to a verified node. Inspect toolCheck and placementProof.','설명과 검사 코드를 대조합니다. 전송 해시와 노드가 일치하는지 확인하고 toolCheck와 placementProof를 구분합니다.'):i>=9?t('The CLI calls upload_assets. The bridge sends the image. Check visualCheck after placement.','CLI가 upload_assets로 주소를 받으면 브리지가 전송합니다. 배치 후 visualCheck를 확인합니다.'):
     t('A request alone does not establish whether the image was placed.','요청만으로 실제 이미지 배치를 확인할 수 없습니다.');
   textView(d,'placement',{left:39,top:518,width:228,height:101},msg,true,13);
   textView(d,'summary',{left:39,top:836,width:1408,height:48},t('Release','버전')+' '+version+'    '+t(...notes[i]),false,16);
@@ -162,6 +162,8 @@ function interactions(root,items,t,qa){
   draw('place',t('03   Image placement · 0.4.7','03   이미지 배치 · 0.4.7'),['pc','place','agy','figma','endpoint'],[
     ['pc','place','place(file, asset, …)'],
     ['place','agy',t('Reserve for verified target','등록 대상에 전송 예약')],
+    ['agy','figma',t('[New] page inventory','[신규] 페이지 목록')],
+    ['figma','agy',t('Ordered node IDs','노드 ID와 순서'),1],
     ['agy','figma',t('[Replace] use_figma + description','[교체] use_figma + description')],
     ['figma','agy',t('Eligible node and page','대상 노드와 페이지'),1],
     ['agy','figma','upload_assets'],
@@ -170,6 +172,10 @@ function interactions(root,items,t,qa){
     ['place','pc',t('[Rejected] before_post · toolCheck','[거부] before_post · toolCheck'),1],
     ['place','endpoint',t('[Checks pass] POST image once','[검증 통과] POST 이미지 1회')],
     ['endpoint','place',t('Receipt or receiptCheck','배치 응답 또는 receiptCheck'),1],
+    ['place','agy',t('[Hash only] guarded read','[해시만 수신] 제한된 조회')],
+    ['agy','figma','use_figma'],
+    ['figma','agy',t('Page, node and hash','페이지, 노드와 해시'),1],
+    ['agy','place','placementProof',1],
     ['place','agy',t('[Placed] Verify new node','[배치 확인] 노드 검수')],
     ['agy','figma','get_screenshot'],
     ['figma','agy','PNG',1],
