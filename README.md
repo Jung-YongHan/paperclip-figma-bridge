@@ -10,7 +10,7 @@ This independent, local MCP server is useful when Paperclip's isolated runtime c
 
 ## System architecture
 
-[Full diagram and tool inputs and outputs](ARCHITECTURE.md) · [Compare versions offline](docs/bridge-architecture.html) · [Release checklist](AGENTS.md)
+[Full diagram and tool inputs and outputs](ARCHITECTURE.md) · [Editable StarUML project](docs/architecture.en.mdj) · [Compare versions offline](docs/bridge-architecture.html) · [Release checklist](AGENTS.md)
 
 [![Current request, response and image paths](docs/architecture.en.svg)](ARCHITECTURE.md)
 

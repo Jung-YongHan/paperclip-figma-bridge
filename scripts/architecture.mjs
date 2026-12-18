@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { toolList } from '../actions.mjs';
+import { project, serialize } from './uml-project.mjs';
 import { diagram } from './diagram.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -78,6 +79,7 @@ export function render(sources=guides) {
   for (const [lang,{releases,tools}] of Object.entries(checked)) {
     for (const {id} of releases) files['docs/history/'+id+'.'+lang+'.svg'] = diagram(id,lang)+'\n';
     files['docs/architecture.'+lang+'.svg']=files['docs/history/'+version+'.'+lang+'.svg'];
+    files['docs/architecture.'+lang+'.mdj']=serialize(project(checked[lang],lang));
     data[lang]={tools,labels:labels[lang],releases:releases.map(({id,title,description})=>({id,title,description}))};
   }
   files['docs/bridge-architecture.html']=read('scripts/viewer.html')

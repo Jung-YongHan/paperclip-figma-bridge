@@ -8,7 +8,7 @@ test('both guides, snapshots and offline comparison match the current release',(
   const {en,ko}=verify();
   assert.equal(en.releases[0].id,version);
   assert.equal(en.tools.length,ko.tools.length);
-  assert.equal(generate(),en.releases.length*2+3);
+  assert.equal(generate(),en.releases.length*2+5);
 });
 test('rejects an undocumented version, missing evidence, divergent diagrams or inaccurate tool input',()=>{
   assert.throws(()=>verify(guides,'999.0.0'),/current version/);

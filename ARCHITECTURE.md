@@ -1,6 +1,6 @@
 # System architecture and data flow
 
-[한국어](ARCHITECTURE.ko.md) · [Offline version comparison](docs/bridge-architecture.html) · [Release checklist](AGENTS.md)
+[한국어](ARCHITECTURE.ko.md) · [Editable StarUML project](docs/architecture.en.mdj) · [Offline version comparison](docs/bridge-architecture.html) · [Release checklist](AGENTS.md)
 
 ## Current architecture · 0.4.6
 
@@ -11,6 +11,18 @@ Read the top row from left to right and follow the replies back to Paperclip. Th
 **What changed in 0.4.6?** An upload reservation could leave the actual transfer uncertain. Antigravity now requests the upload URL, the bridge validates it and sends the registered image once, and Figma returns a receipt. Visual verification has a separate result. The offline QA reader retains earlier evidence when a later comment is incomplete.
 
 Open the HTML file locally to switch languages and compare two consecutive designs at the same scale. Each entry below also opens the full system for that version.
+
+### Edit in StarUML
+
+Download the [English model](docs/architecture.en.mdj) or the [Korean model](docs/architecture.ko.mdj) using **Download raw file**. Open it using **File → Open** in StarUML. Each file contains native model elements and editable diagrams.
+
+1. **System architecture** shows the bridge boundary and component dependencies for the selected build. Arrows point toward the component in use.
+2. **MCP tool contracts** groups all 18 operations into four interfaces. Select an operation to read its input and output documentation.
+3. **Sequences** show polling, viewing a PNG, image placement and offline QA in execution order.
+4. **Data flow** labels requests and results for image inspection and placement. Enable StarUML’s data flow diagram support for these two views.
+5. **Earlier versions** contains a full component diagram per design. Select a version’s model for its problem, change, evidence and limits.
+
+The two projects are generated. Save manual edits separately before running `npm run architecture`.
 
 <details>
 <summary>Detailed routes for requests, PNG inspection and offline QA</summary>

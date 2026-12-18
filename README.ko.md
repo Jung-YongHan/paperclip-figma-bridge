@@ -10,7 +10,7 @@ Paperclip의 격리된 실행 환경에서 평소 쓰던 CLI의 Figma 연결을 
 
 ## 전체 아키텍처
 
-[전체 구성도와 도구별 입출력](ARCHITECTURE.ko.md) · [오프라인 버전 비교](docs/bridge-architecture.html) · [배포 점검표](AGENTS.md)
+[전체 구성도와 도구별 입출력](ARCHITECTURE.ko.md) · [StarUML 편집용 프로젝트](docs/architecture.ko.mdj) · [오프라인 버전 비교](docs/bridge-architecture.html) · [배포 점검표](AGENTS.md)
 
 [![현재 요청과 응답, 이미지 처리 경로](docs/architecture.ko.svg)](ARCHITECTURE.ko.md)
 
