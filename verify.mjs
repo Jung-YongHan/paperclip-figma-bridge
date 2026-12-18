@@ -4,7 +4,7 @@ import { toolList, validate } from './actions.mjs';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 
-export const VERSION = '0.4.6';
+export const VERSION = '0.4.7';
 const usage = 'node verify.mjs [--read [NODE_ID] | --parallel-read NODE_A NODE_B | --inspect FILE NODE_ID [SECTION_ID ...] | --inspect-brief FILE NODE_ID [SECTION_ID ...] | --review-brief FILE NODE_ID [SECTION_ID ...] | --test-write]';
 const nodePattern = /^\d{1,18}:\d{1,18}$/;
 export class Stop extends Error {}

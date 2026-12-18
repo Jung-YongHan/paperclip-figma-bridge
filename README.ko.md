@@ -6,7 +6,7 @@ Paperclip 에이전트가 같은 컴퓨터에서 인증해 둔 Antigravity CLI(`
 
 Paperclip의 격리된 실행 환경에서 평소 쓰던 CLI의 Figma 연결을 인식하지 못할 때 사용할 수 있는 독립형 로컬 MCP 서버입니다. 브리지는 로그인한 로컬 사용자의 권한으로 실행됩니다. Google과 Figma 로그인은 CLI에서 관리하고, Paperclip에는 별도의 브리지 토큰을 등록합니다.
 
-**v0.4.6**는 기본적으로 읽기 전용입니다. 독립적인 작업을 기본 2개까지 동시에 실행하고, 같은 파일에서 서로 충돌할 수 있는 요청은 순서대로 처리합니다.
+**v0.4.7**는 기본적으로 읽기 전용입니다. 독립적인 작업을 기본 2개까지 동시에 실행하고, 같은 파일에서 서로 충돌할 수 있는 요청은 순서대로 처리합니다.
 
 ## 전체 아키텍처
 
@@ -192,6 +192,10 @@ node assets.mjs list
 `before_post`와 `reason=unexpected_tool`이 함께 나오면 선택 필드 `toolCheck`로 처음 거부된 단계를 구분합니다. `file_read`는 파일 도구 호출이며 어떤 파일인지는 기록하지 않습니다. `server`는 호출에 지정한 서버를 신뢰 목록에서 확인하지 못했다는 뜻입니다. `parameters`와 `arguments`는 인수 형식 오류이고 `event_shape`, `tool_failed`, `not_allowed`는 각각 이벤트 불일치, 호출 실패, 허용되지 않은 도구입니다. 이전 기록에는 이 필드가 없습니다. 정상적인 도구 탐색이나 사전 확인만 있었으면 `missing_reservation`으로 표시합니다.
 
 Antigravity는 [도구를 필요할 때 불러오는 과정](https://antigravity.google/docs/mcp/#tool-loading-lazy-vs-eager)에서 스키마 파일을 읽을 수 있습니다. 이 동작이 업로드 검사와 충돌하면 기존 Figma 서버 설정에서 허용된 도구의 `tools.use_figma.eager`, `tools.upload_assets.eager`를 `true`로 설정해 미리 불러올 수 있습니다. 새 프레임을 생성할 때는 `tools.get_metadata.eager`도 확인합니다. 기존 설정과 필터, 권한, 샌드박스와 업로드 검사는 유지합니다. 이 설정은 선택 사항이며 업로드를 재실행하지 않습니다. 원문 로그와 설정 파일은 공유하지 마세요.
+
+선택 설정은 전체 프로젝트에서 공유하는 Antigravity CLI의 기존 Figma 서버 한 곳에 적용됩니다. 설치 폴더에서 `node scripts/upload-tools.mjs`로 확인하고, `--apply`를 붙여 위 세 도구를 미리 불러오거나 `--restore`로 되돌립니다. 도구를 활성화하거나 권한을 변경하지 않습니다. 복구 기록에는 변경한 문자열과 위치, 설정 해시만 남깁니다. 설정 파일에 다른 변경이 있으면 자동 복원을 중단합니다. 다음 CLI 실행부터 적용되며 별도 업로드 요청은 보내지 않습니다.
+
+교체 시 `use_figma`에 `fileKey`, `code`, `description`을 명시합니다. 설명이 비어 있으면 `placeholder_description`으로 중단합니다. `place`의 사용자 입력 형식은 그대로입니다.
 
 ### QA 재판정
 

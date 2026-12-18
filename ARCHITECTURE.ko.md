@@ -2,13 +2,13 @@
 
 [English](ARCHITECTURE.md) · [StarUML 편집용 프로젝트](docs/architecture.ko.mdj) · [오프라인 버전 비교](docs/bridge-architecture.html) · [배포 점검표](AGENTS.md)
 
-## 현재 전체 구조 · 0.4.6
+## 현재 전체 구조 · 0.4.7
 
 맨 위 행을 왼쪽부터 읽고 응답이 Paperclip으로 돌아오는 화살표를 따라가세요. 아래에는 이미지 검수와 배치, 별도로 실행하는 QA 판정 과정을 표시했습니다. 초록색은 추가, 파란색은 수정, 주황색은 제약을 뜻합니다.
 
 [![Paperclip, 로컬 브리지, Antigravity, Figma의 전체 입출력](docs/architecture.ko.svg)](docs/architecture.ko.svg)
 
-**0.4.6에서는 무엇이 바뀌었나요?** 업로드 주소를 발급받아도 실제 전송 여부가 불확실한 경우가 있었습니다. 이제 Antigravity가 업로드 주소를 받으면 브리지가 대상을 검증하고 등록 이미지를 한 번 전송합니다. Figma의 배치 확인 응답과 시각 검수 결과를 따로 기록합니다. 오프라인 판정기는 최근 댓글이 불완전해도 앞선 검증 기록을 유지합니다.
+**0.4.7의 변경점** 이미지 교체 전에 브리지가 `use_figma`의 `fileKey`, `code`, `description`을 지정합니다. 운영자는 기존 Figma 도구 3개의 스키마를 미리 불러올 수 있습니다. 파일 읽기를 허용하지 않고도 어느 단계에서 검사가 중단됐는지 `toolCheck`로 구분합니다.
 
 HTML 파일을 내려받아 열면 언어를 바꾸고 변경 전후의 전체 구조를 같은 배율로 비교할 수 있습니다. 아래의 각 버전에서도 해당 시점의 전체 구성도를 펼쳐 볼 수 있습니다.
 
@@ -56,7 +56,9 @@ flowchart TD
     Q -->|"실행 가능"| R["작업 유형 선택"]
     R -->|"노드 조회"| N["CLI로 검수"]
     R -->|"기타 호출"| W["CLI 조회 또는 편집"]
-    R -->|"place"| U["CLI로 업로드 주소 발급"]
+    R -->|"place"| K["교체 시 필수 인수와 빈 사각형 확인"]
+    K -->|"승인된 도구 · 선택적 eager"| U["CLI로 업로드 주소 발급"]
+    K -->|"도구 검사 실패"| Y
     N -->|"본문 응답"| V["구조와 화면 확인 범위 판정"]
     N -->|"대용량 응답"| S["실행, 파일, 노드, 단계 대조"]
     S -->|"복구한 메타데이터"| V
@@ -66,7 +68,7 @@ flowchart TD
     IMG["등록 이미지 데이터"] --> H
     H -->|"검증 통과"| F["0.4.6 · Figma에 POST 한 번"]
     F -->|"해시와 노드 대조 완료"| C["배치 노드 읽기 전용 검수"]
-    H -->|"before_post"| Y["uploadPhase · visualCheck"]
+    H -->|"before_post"| Y["uploadPhase · visualCheck · toolCheck"]
     F -->|"post_unconfirmed"| Y
     C -->|"placed"| Y
     Y --> O["작업 이력"]
@@ -161,7 +163,7 @@ flowchart TD
 | `component` | `title`, `variants` | `file`, `property` | 복제한 프레임이 하나면 로컬 컴포넌트, 여러 개면 변형 세트 |
 | `tokens` | `collection`과 항목 한 개 이상 | `file`, `colors`, `spacing`, `textStyles` | 생성하거나 재사용한 로컬 변수와 텍스트 스타일. 같은 이름의 값이 다르면 거절합니다. |
 | `proto` | `links` | `file` | 같은 페이지에서 추가한 프로토타입 연결. 실제 재생은 별도로 확인합니다. |
-| `place` | `asset` | `file`, `nodeId`, `replaceFill` | 새 프레임 또는 빈 사각형에 이미지가 배치됐다는 응답과 별도의 시각 검수 결과 |
+| `place` | `asset` | `file`, `nodeId`, `replaceFill` | 새 프레임 또는 빈 사각형에 이미지가 배치됐다는 응답과 별도의 시각 검수 결과 · 전송 전 실패 시 `reason`과 선택적 `toolCheck` |
 
 **입력 조건**
 
@@ -199,6 +201,44 @@ flowchart TD
 - `place`의 `result.uploadPhase`는 `before_post`(이미지 POST 전), `post_unconfirmed`(반영 가능성이 있어 재전송 없이 확인), `placed`(`nodeId`가 포함된 배치 응답)로 구분됩니다. 실패 시 `reason`과 `httpStatus`가 포함될 수 있습니다. 배치가 확인돼도 `visualCheck: "unverified"`일 수 있습니다. `reported_full`은 같은 노드에서 메타데이터와 전체 스크린샷 검수가 모두 성공한 경우에만 표시됩니다.
 
 # 버전별 전체 구조와 변경 이력
+
+## 0.4.7 · 이미지 교체 전 검증과 도구 오류 구분
+
+<details>
+<summary>전체 구성도 · 0.4.7</summary>
+
+![전체 구성도 · 0.4.7](docs/history/0.4.7.ko.svg)
+
+</details>
+
+```mermaid
+sequenceDiagram
+    participant P as Paperclip
+    participant B as 브리지
+    participant A as Antigravity
+    participant F as Figma
+    P->>B: place · 이미지 별칭과 대상
+    B->>A: 기존 인증과 도구 사용
+    opt 기존 사각형 교체
+        A->>F: use_figma · fileKey, code, description
+        F-->>A: 대상 ID와 페이지
+    end
+    A->>F: 허용된 경우 upload_assets 한 번
+    F-->>A: 예약 결과
+    A-->>B: 도구 실행 기록과 예약 결과
+    alt 검사 실패
+        B-->>P: before_post · reason과 선택적 toolCheck
+    else 예약 및 대상 검증 성공
+        B->>F: 이미지 한 번 전송
+        F-->>B: 배치 결과
+        B-->>P: uploadPhase와 검수 여부
+    end
+```
+
+- **문제** 지연 로딩 중 파일을 읽으면 예약 검사가 중단될 수 있습니다. 교체 전 확인에 필수인 description이 명시되지 않았고 여러 실패가 같은 오류로 표시됐습니다.
+- **변경** 기존 세 도구를 선택적으로 미리 불러옵니다. 브리지는 교체 전 확인에 설명을 포함하고, 전송 전에 거부된 이벤트를 고정된 코드로 구분합니다.
+- **검증** 모의 직접 호출과 래퍼 호출에서 필수 인수, 승인되지 않은 파일 읽기 차단, 설정 복원과 실패 응답을 확인했습니다.
+- **한계** 설정 변경은 전역 CLI에 적용됩니다. 캐시로 이전 오류 원인을 단정할 수 없고 실제 업로드와 시각 검수는 별도 확인이 필요합니다.
 
 ## 0.4.6 · 이미지 데이터 전송과 이전 QA 검증 기록 보존
 

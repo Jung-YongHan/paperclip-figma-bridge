@@ -41,9 +41,12 @@ function collect(list,a=args){
   return trace.finish().reservation;
 }
 function guarded(){
-  const code=uploadPrompt(config,fill).split('\n').find(s=>s.startsWith('const n='));
+  const preflight=JSON.parse(uploadPrompt(config,fill).split('\n').find(s=>s.startsWith('{"fileKey"')));
+  assert.equal(preflight.fileKey,fileKey);
+  assert.match(preflight.description,/rectangle/);
+  assert.deepEqual(Object.keys(preflight).sort(),['code','description','fileKey']);
   const opt={nodeIds:['10:1'],scaleMode:'FILL',currentPageId:'0:1'};
-  return [info({code},{eligible:'10:1',pageId:'0:1'},'use_figma',2),info(opt,{uploads:[{submitUrl:ticket,targetNodeId:'10:1'}]})];
+  return [info(preflight,{eligible:'10:1',pageId:'0:1'},'use_figma',2),info(opt,{uploads:[{submitUrl:ticket,targetNodeId:'10:1'}]})];
 }
 function make(t){
   const root=mkdtempSync(join(cwd,'asset-test-'));
@@ -184,7 +187,7 @@ test('confirmed receipt survives missing post-upload review, with warning',async
   assert.equal(net.calls.length,1);assert.ok(!JSON.stringify(r).includes(ticket));
 });
 
-test('0.4.6 loopback bridge with simulated CLI and HTTPS receives private reservation without extra writes',async t=>{
+test('0.4.7 loopback bridge with simulated CLI and HTTPS receives private reservation without extra writes',async t=>{
   const a=make(t),net=network(),calls=[],logs=[];
   const launch=(_bin,argv,opts)=>{
     assert.ok(argv.includes('stream-json')&&argv.includes('--sandbox'));
@@ -250,4 +253,25 @@ test('upload failures reveal only a fixed tool check and never submit bytes',asy
   const untrusted=await placeImage({...a,reserve:async()=>({reason:'unexpected_tool',toolCheck:ticket}),send:net.send});
   assert.equal(Object.hasOwn(untrusted,'toolCheck'),false);
   assert.equal(net.calls.length,0);
+});
+
+test('replacement preflight accepts direct or wrapped tools and requires description',()=>{
+  for(const prefix of ['mcp_figma_', 'mcp__figma__','wrapped']){
+    const steps=guarded();
+    if(prefix!=='wrapped')for(const s of steps){
+      const p=s.tool_info.parameters;
+      s.tool_name=s.tool_info.name=prefix+p.ToolName;
+      s.tool_info.parameters=JSON.parse(p.Arguments);
+    }
+    assert.equal(collect(events(steps),fill).ticket,ticket);
+    for(const description of [undefined,'','  ',{}]){
+      const [pre,upload]=JSON.parse(JSON.stringify(steps));
+      const p=pre.tool_info.parameters;
+      const a=prefix==='wrapped'?JSON.parse(p.Arguments):p;
+      a.description=description;
+      if(prefix==='wrapped')p.Arguments=JSON.stringify(a);
+      assert.deepEqual(collect(events([pre,upload]),fill),{reason:'placeholder_description'});
+    }
+  }
+  assert.ok(!uploadPrompt(config,args).includes('getNodeByIdAsync'));
 });

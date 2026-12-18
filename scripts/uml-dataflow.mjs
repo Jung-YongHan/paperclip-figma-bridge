@@ -110,8 +110,8 @@ export function dataflow({id,ownerId,name,lang}) {
     node('upload','ExternalEntity','',3,2,'Figma upload service','Figma 업로드 서비스');
     flow('agent','gate','place · file, asset, target','place · 파일, 에셋, 대상');
     flow('registry','gate','Aliases and permissions','별칭과 권한');
-    flow('gate','cli','File and target node','파일과 대상 노드');
-    flow('cli','figma','upload_assets · target','upload_assets · 배치 대상');
+    flow('gate','cli','Target + description','대상과 검사 설명');
+    flow('cli','figma','use_figma / upload_assets','use_figma / upload_assets');
     flow('figma','event','One-time upload URL','일회용 전송 주소');
     flow('event','scope','Session and reservation','세션과 예약 정보');
     flow('registry','scope','Image bytes and digest','이미지와 해시');
@@ -121,7 +121,7 @@ export function dataflow({id,ownerId,name,lang}) {
     flow('post','report','Receipt or uncertainty','배치 응답 또는 결과 불명');
     flow('report','jobs','uploadPhase · visualCheck','uploadPhase · visualCheck');
     flow('jobs','serve','Result and node ID','결과와 노드 ID');
-    flow('serve','agent','Status and evidence','상태와 검증 근거');
+    flow('serve','agent','Status / toolCheck','상태 / toolCheck');
   }
   return model;
 }

@@ -6,7 +6,7 @@ Give a Paperclip agent access to Figma Design through an Antigravity CLI (`agy`)
 
 This independent, local MCP server is useful when Paperclip's isolated runtime cannot see the Figma connection in your usual CLI profile. The bridge runs as your local user. Paperclip receives a separate bridge token. Google and Figma sign-in stay with the CLI.
 
-**Version 0.4.6** starts in read-only mode. It runs two independent jobs by default and queues conflicting requests to the same file.
+**Version 0.4.7** starts in read-only mode. It runs two independent jobs by default and queues conflicting requests to the same file.
 
 ## System architecture
 
@@ -194,6 +194,10 @@ Run `node scripts/check-upload.mjs` from the bridge root. The offline check read
 For `before_post` with `reason=unexpected_tool`, an optional `toolCheck` identifies the first rejected step. `file_read` indicates a file tool and does not identify the file. `server` means the wrapper did not match a trusted server. `parameters` and `arguments` indicate an invalid envelope. `event_shape`, `tool_failed` and `not_allowed` indicate an inconsistent event, an unsuccessful call or an unsupported tool. Older results do not have this field. A trace consisting only of recognized discovery or preflight calls now reports `missing_reservation`.
 
 Antigravity may consult schema files during [lazy tool loading](https://antigravity.google/docs/mcp/#tool-loading-lazy-vs-eager). If this conflicts with the upload policy, review the existing Figma server entry. For approved tools only, set `tools.use_figma.eager` and `tools.upload_assets.eager` to `true` and consider `tools.get_metadata.eager` for a new frame. Preserve existing settings, filters and permissions. This is an optional CLI configuration change, not a retry. Keep the sandbox and the upload checks enabled. Never post raw logs or settings.
+
+The optional setting applies to one existing Figma server shared by all projects using the global Antigravity CLI configuration. Run `node scripts/upload-tools.mjs` in the installation directory to inspect it. Append `--apply` to preload the three tools or `--restore` to undo the change. These commands preserve permission rules and tool filters. The rollback record contains edit positions, changed fragments and hashes only. Restoration stops if other settings changed. New CLI runs pick up the setting. None of these commands submits an upload.
+
+For replacement the bridge explicitly supplies `fileKey`, `code` and `description` to `use_figma`. A missing description stops the check with `placeholder_description`. The user-facing `place` inputs stay the same.
 
 ### Regrade existing QA evidence
 

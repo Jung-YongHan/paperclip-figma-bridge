@@ -2,13 +2,13 @@
 
 [한국어](ARCHITECTURE.ko.md) · [Editable StarUML project](docs/architecture.en.mdj) · [Offline version comparison](docs/bridge-architecture.html) · [Release checklist](AGENTS.md)
 
-## Current architecture · 0.4.6
+## Current architecture · 0.4.7
 
 Read the top row from left to right and follow the replies back to Paperclip. The lower rows show image inspection, placement and an independent QA process. Green marks additions, blue marks changes and amber marks constraints.
 
 [![Full data flow for Paperclip, the local bridge, Antigravity and Figma](docs/architecture.en.svg)](docs/architecture.en.svg)
 
-**What changed in 0.4.6?** An upload reservation could leave the actual transfer uncertain. Antigravity now requests the upload URL, the bridge validates it and sends the registered image once, and Figma returns a receipt. Visual verification has a separate result. The offline QA reader retains earlier evidence when a later comment is incomplete.
+**Changes in 0.4.7** The bridge supplies `fileKey`, `code` and `description` for the read-only `use_figma` check. Operators can preload the three existing Figma tool schemas. `toolCheck` distinguishes rejected CLI events while file reads remain blocked.
 
 Open the HTML file locally to switch languages and compare two consecutive designs at the same scale. Each entry below also opens the full system for that version.
 
@@ -56,7 +56,9 @@ flowchart TD
     Q -->|"Ready to run"| R["Select operation"]
     R -->|"Node reads"| N["Inspect via CLI"]
     R -->|"Other calls"| W["CLI lookup or edit"]
-    R -->|"place"| U["CLI upload reservation"]
+    R -->|"place"| K["Check required fields and empty rectangle for replacement"]
+    K -->|"Approved tools · optional eager"| U["CLI upload reservation"]
+    K -->|"Rejected tool event"| Y
     N -->|"Inline result"| V["Assess read coverage"]
     N -->|"Large result"| S["Check run, file, node and step"]
     S -->|"Decoded metadata"| V
@@ -66,7 +68,7 @@ flowchart TD
     IMG["Registered image bytes"] --> H
     H -->|"Validated"| F["0.4.6 · POST to Figma once"]
     F -->|"Hash and node verified"| C["Read-only review of placed node"]
-    H -->|"before_post"| Y["uploadPhase · visualCheck"]
+    H -->|"before_post"| Y["uploadPhase · visualCheck · toolCheck"]
     F -->|"post_unconfirmed"| Y
     C -->|"placed"| Y
     Y --> O["Job history"]
@@ -161,7 +163,7 @@ Read the JSON string in `content[0].text`. A dash means the tool takes no argume
 | `component` | `title`, `variants` | `file`, `property` | Local component from one copied frame or a variant set from several copies. |
 | `tokens` | `collection` and at least one entry | `file`, `colors`, `spacing`, `textStyles` | Created or reused local variables and text styles. Conflicting values are refused. |
 | `proto` | `links` | `file` | Added same-page prototype links. Verify actual playback separately. |
-| `place` | `asset` | `file`, `nodeId`, `replaceFill` | Placement receipt for a new frame or an empty rectangle, with a separate visual check. |
+| `place` | `asset` | `file`, `nodeId`, `replaceFill` | Placement receipt for a new frame or an empty rectangle, with a separate visual check. Optional `reason` and `toolCheck` on preflight failure. |
 
 **Input constraints**
 
@@ -199,6 +201,44 @@ Stop polling at any terminal state. Read `finishedAt` and `result`. Completed jo
 - For `place`, `result.uploadPhase` distinguishes `before_post` (no image POST), `post_unconfirmed` (possible change, inspect without resubmitting) and `placed` (receipt with `nodeId`). Failures may include `reason` and `httpStatus`. A receipt can still carry `visualCheck: "unverified"`. `reported_full` requires a successful review of that node with complete metadata and full screenshot evidence.
 
 # Design history by version
+
+## 0.4.7 · Check the replacement request and distinguish rejected tool events
+
+<details>
+<summary>Full architecture · 0.4.7</summary>
+
+![Full architecture · 0.4.7](docs/history/0.4.7.en.svg)
+
+</details>
+
+```mermaid
+sequenceDiagram
+    participant P as Paperclip
+    participant B as Bridge
+    participant A as Antigravity
+    participant F as Figma
+    P->>B: place · asset alias and target
+    B->>A: Use existing authentication and tools
+    opt Replace an existing rectangle
+        A->>F: use_figma · fileKey, code, description
+        F-->>A: Eligible node and page
+    end
+    A->>F: If permitted, call upload_assets once
+    F-->>A: Reservation result
+    A-->>B: Tool events and reservation result
+    alt Checks fail
+        B-->>P: before_post · reason and optional toolCheck
+    else Reservation and target verified
+        B->>F: Submit image once
+        F-->>B: Placement result
+        B-->>P: uploadPhase and visual status
+    end
+```
+
+- **Problem** A schema read during lazy loading can stop a reservation. The prompt omitted the required description for the replacement check, and multiple failures shared one error.
+- **Change** Operators can preload three existing tools. The bridge supplies a description for the replacement check and distinguishes rejected events with fixed codes before submission.
+- **Evidence** Simulated wrapped and direct calls exercise required arguments, rejection of file tools, reversible settings and failure reporting.
+- **Limits** The optional setting affects the global CLI. A cache cannot identify the cause of an earlier failure. Live uploads and visual verification require separate checks.
 
 ## 0.4.6 · Transfer image bytes and preserve earlier QA evidence
 

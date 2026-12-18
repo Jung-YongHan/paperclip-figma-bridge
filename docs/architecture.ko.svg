@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1458 1052" width="1458" height="1052" role="img" aria-labelledby="title desc" font-family="Inter, Apple SD Gothic Neo, Noto Sans CJK KR, Arial, sans-serif"><title id="title">전체 아키텍처   /   v0.4.6</title><desc id="desc">Paperclip에서 로컬 브리지와 인증된 CLI를 거쳐 Figma로 요청합니다. 반대 방향의 화살표는 데이터와 작업 결과의 반환 경로입니다.</desc><defs>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1458 1052" width="1458" height="1052" role="img" aria-labelledby="title desc" font-family="Inter, Apple SD Gothic Neo, Noto Sans CJK KR, Arial, sans-serif"><title id="title">전체 아키텍처   /   v0.4.7</title><desc id="desc">Paperclip에서 로컬 브리지와 인증된 CLI를 거쳐 Figma로 요청합니다. 반대 방향의 화살표는 데이터와 작업 결과의 반환 경로입니다.</desc><defs>
 <marker id="tip0" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5L0 10Z" fill="#557487"/></marker>
 <marker id="tip1" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5L0 10Z" fill="#007668"/></marker>
 <marker id="tip2" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5L0 10Z" fill="#3b55bd"/></marker>
 <marker id="tip3" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5L0 10Z" fill="#a34a2c"/></marker>
 </defs>
 <rect x="0" y="0" width="1458" height="1052" rx="0" fill="#ffffff" stroke="none" />
-<text x="22" y="31" fill="#152f41" font-size="21" font-weight="700" text-anchor="start">전체 아키텍처   /   v0.4.6</text>
+<text x="22" y="31" fill="#152f41" font-size="21" font-weight="700" text-anchor="start">전체 아키텍처   /   v0.4.7</text>
 <text x="22" y="56" fill="#415c70" font-size="14" font-weight="400" text-anchor="start">요청 →   ·   결과 ←   ·   초안 편집 도구를 활성화한 전체 구성</text>
 <rect x="905" y="24" width="12" height="12" rx="3" fill="#557487" stroke="none" />
 <text x="923" y="36" fill="#415c70" font-size="14" font-weight="500" text-anchor="start">유지</text>
@@ -134,18 +134,18 @@
 <text x="330" y="650" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">로컬 등록 사본과 해시</text>
 <text x="330" y="670" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">에이전트 경로 입력 금지</text>
 <text x="330" y="690" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">파일 쓰기 권한 확인</text>
-<rect x="604" y="600" width="250" height="106" rx="9" fill="#e1f6f0" stroke="#007668" />
-<rect x="606" y="610" width="4" height="86" rx="2" fill="#007668" stroke="none" />
-<text x="619" y="626" fill="#007668" font-size="17" font-weight="700" text-anchor="start">대상과 무결성 검증</text>
-<text x="619" y="650" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">실행 세션과 대상 대조</text>
-<text x="619" y="670" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">업로드 주소 검증</text>
-<text x="619" y="690" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">이미지 해시 재확인</text>
+<rect x="604" y="600" width="250" height="106" rx="9" fill="#ebf0ff" stroke="#3b55bd" />
+<rect x="606" y="610" width="4" height="86" rx="2" fill="#3b55bd" stroke="none" />
+<text x="619" y="626" fill="#3b55bd" font-size="17" font-weight="700" text-anchor="start">대상과 무결성 검증</text>
+<text x="619" y="650" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">도구와 대상 대조</text>
+<text x="619" y="670" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">전송 주소와 해시 검증</text>
+<text x="619" y="690" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">파일 읽기 차단</text>
 <rect x="893" y="600" width="250" height="106" rx="9" fill="#ebf0ff" stroke="#3b55bd" />
 <rect x="895" y="610" width="4" height="86" rx="2" fill="#3b55bd" stroke="none" />
 <text x="908" y="626" fill="#3b55bd" font-size="17" font-weight="700" text-anchor="start">업로드 주소 요청</text>
-<text x="908" y="650" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">교체 시 빈 사각형 확인</text>
-<text x="908" y="670" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">upload_assets 한 번 호출</text>
-<text x="908" y="690" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">확인된 도구 응답 반환</text>
+<text x="908" y="650" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">선택적 스키마 사전 로딩</text>
+<text x="908" y="670" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">use_figma + description</text>
+<text x="908" y="690" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">upload_assets × 1</text>
 <rect x="1182" y="600" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
 <text x="1197" y="626" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">Figma MCP</text>
 <text x="1197" y="650" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">upload_assets</text>
@@ -156,40 +156,39 @@
 <path d="M854 636H893" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
 <path d="M1143 636H1182" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
 <path d="M1182 672H1143" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
-<path d="M893 672H854" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
-<path d="M729 706V757H1307V706" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
-<path d="M1344 706V805H690V706" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
+<path d="M893 672H854" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<path d="M729 706V757H1307V706" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<path d="M1344 706V805H690V706" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
 <text x="1018" y="746" fill="#007668" font-size="16" font-weight="700" text-anchor="middle">HTTPS POST  ·  등록 이미지 본문 한 번 전송</text>
 <text x="1018" y="794" fill="#007668" font-size="15" font-weight="650" text-anchor="middle">내부 검증용 응답  ·  노드 ID와 이미지 해시</text>
-<rect x="26" y="737" width="250" height="106" rx="9" fill="#e1f6f0" stroke="#007668" />
-<rect x="28" y="747" width="4" height="86" rx="2" fill="#007668" stroke="none" />
-<text x="41" y="763" fill="#007668" font-size="17" font-weight="700" text-anchor="start">배치 결과</text>
-<text x="41" y="787" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">before_post</text>
+<rect x="26" y="737" width="250" height="106" rx="9" fill="#ebf0ff" stroke="#3b55bd" />
+<rect x="28" y="747" width="4" height="86" rx="2" fill="#3b55bd" stroke="none" />
+<text x="41" y="763" fill="#3b55bd" font-size="17" font-weight="700" text-anchor="start">배치 결과</text>
+<text x="41" y="787" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">before_post · toolCheck</text>
 <text x="41" y="807" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">post_unconfirmed</text>
 <text x="41" y="827" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">placed + visualCheck</text>
-<rect x="315" y="737" width="250" height="106" rx="9" fill="#e1f6f0" stroke="#007668" />
-<rect x="317" y="747" width="4" height="86" rx="2" fill="#007668" stroke="none" />
-<text x="330" y="763" fill="#007668" font-size="17" font-weight="700" text-anchor="start">후속 확인</text>
+<rect x="315" y="737" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
+<text x="330" y="763" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">후속 확인</text>
 <text x="330" y="787" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">응답과 노드 대조</text>
 <text x="330" y="807" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">배치 시 CLI로 별도 검수</text>
 <text x="330" y="827" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">결과 불명 시 재전송 금지</text>
-<path d="M639 706V805H565" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
-<path d="M315 805H276" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
+<path d="M639 706V805H565" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<path d="M315 805H276" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
 <text x="729" y="870" fill="#152f41" font-size="16" font-weight="700" text-anchor="middle">04   별도 오프라인 판정    /    Figma 호출과 자동 재배정 없음</text>
-<rect x="26" y="889" width="250" height="54" rx="10" fill="#e1f6f0" stroke="#007668" />
-<text x="151" y="922" fill="#007668" font-size="16" font-weight="650" text-anchor="middle">내보낸 댓글</text>
-<rect x="315" y="889" width="250" height="54" rx="10" fill="#e1f6f0" stroke="#007668" />
-<text x="440" y="922" fill="#007668" font-size="16" font-weight="650" text-anchor="middle">업무와 작성자 대조</text>
-<path d="M276 916H315" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
-<rect x="604" y="889" width="250" height="54" rx="10" fill="#e1f6f0" stroke="#007668" />
-<text x="729" y="922" fill="#007668" font-size="16" font-weight="650" text-anchor="middle">기존 근거 유지</text>
-<path d="M565 916H604" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
-<rect x="893" y="889" width="250" height="54" rx="10" fill="#e1f6f0" stroke="#007668" />
-<text x="1018" y="922" fill="#007668" font-size="16" font-weight="650" text-anchor="middle">충돌과 누락 판정</text>
-<path d="M854 916H893" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
-<rect x="1182" y="889" width="250" height="54" rx="10" fill="#e1f6f0" stroke="#007668" />
-<text x="1307" y="922" fill="#007668" font-size="16" font-weight="650" text-anchor="middle">로컬 JSON 보고서</text>
-<path d="M1143 916H1182" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
+<rect x="26" y="889" width="250" height="54" rx="10" fill="#f4f7fa" stroke="#557487" />
+<text x="151" y="922" fill="#557487" font-size="16" font-weight="650" text-anchor="middle">내보낸 댓글</text>
+<rect x="315" y="889" width="250" height="54" rx="10" fill="#f4f7fa" stroke="#557487" />
+<text x="440" y="922" fill="#557487" font-size="16" font-weight="650" text-anchor="middle">업무와 작성자 대조</text>
+<path d="M276 916H315" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<rect x="604" y="889" width="250" height="54" rx="10" fill="#f4f7fa" stroke="#557487" />
+<text x="729" y="922" fill="#557487" font-size="16" font-weight="650" text-anchor="middle">기존 근거 유지</text>
+<path d="M565 916H604" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<rect x="893" y="889" width="250" height="54" rx="10" fill="#f4f7fa" stroke="#557487" />
+<text x="1018" y="922" fill="#557487" font-size="16" font-weight="650" text-anchor="middle">충돌과 누락 판정</text>
+<path d="M854 916H893" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<rect x="1182" y="889" width="250" height="54" rx="10" fill="#f4f7fa" stroke="#557487" />
+<text x="1307" y="922" fill="#557487" font-size="16" font-weight="650" text-anchor="middle">로컬 JSON 보고서</text>
+<path d="M1143 916H1182" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
 <text x="729" y="978" fill="#415c70" font-size="16" font-weight="400" text-anchor="middle">모의 시험으로 전송 로직을 확인했습니다. 실제 배치와 이미지 열람은 별도 검증이 필요합니다.</text>
 <text x="729" y="1024" fill="#415c70" font-size="14" font-weight="400" text-anchor="middle">각 버전에서 사용할 수 있었던 기능을 표시했습니다. 화살표는 데이터가 이동하는 방향입니다.</text>
 </svg>
