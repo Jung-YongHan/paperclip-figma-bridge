@@ -8,7 +8,7 @@ Read the top row from left to right and follow the replies back to Paperclip. Th
 
 [![Full data flow for Paperclip, the local bridge, Antigravity and Figma](docs/architecture.en.svg)](docs/architecture.en.svg)
 
-**Changes in 0.4.7** The bridge supplies `fileKey`, `code` and `description` for the read-only `use_figma` check. Operators can preload the three existing Figma tool schemas. `toolCheck` distinguishes rejected CLI events while file reads remain blocked.
+**Changes in 0.4.7** The bridge supplies `fileKey`, `code` and `description` for the read-only `use_figma` check. Operators can preload the three existing Figma tool schemas. `toolCheck` distinguishes rejected CLI events while file reads remain blocked. When a successful HTTP response has an unrecognized placement receipt, a fixed `receiptCheck` code identifies the rejected condition without recording the response body.
 
 Open the HTML file locally to switch languages and compare two consecutive designs at the same scale. Each entry below also opens the full system for that version.
 
@@ -163,7 +163,7 @@ Read the JSON string in `content[0].text`. A dash means the tool takes no argume
 | `component` | `title`, `variants` | `file`, `property` | Local component from one copied frame or a variant set from several copies. |
 | `tokens` | `collection` and at least one entry | `file`, `colors`, `spacing`, `textStyles` | Created or reused local variables and text styles. Conflicting values are refused. |
 | `proto` | `links` | `file` | Added same-page prototype links. Verify actual playback separately. |
-| `place` | `asset` | `file`, `nodeId`, `replaceFill` | Placement receipt for a new frame or an empty rectangle, with a separate visual check. Optional `reason` and `toolCheck` on preflight failure. |
+| `place` | `asset` | `file`, `nodeId`, `replaceFill` | Placement receipt for a new frame or an empty rectangle, with a separate visual check. Optional `reason` and `toolCheck` on preflight failure. An unrecognized receipt includes `receiptCheck` and remains `post_unconfirmed`. |
 
 **Input constraints**
 
@@ -231,13 +231,13 @@ sequenceDiagram
     else Reservation and target verified
         B->>F: Submit image once
         F-->>B: Placement result
-        B-->>P: uploadPhase and visual status
+        B-->>P: uploadPhase, visual status or optional receiptCheck
     end
 ```
 
 - **Problem** A schema read during lazy loading can stop a reservation. The prompt omitted the required description for the replacement check, and multiple failures shared one error.
-- **Change** Operators can preload three existing tools. The bridge supplies a description for the replacement check and distinguishes rejected events with fixed codes before submission.
-- **Evidence** Simulated wrapped and direct calls exercise required arguments, rejection of file tools, reversible settings and failure reporting.
+- **Change** Operators can preload three existing tools. The bridge supplies a description for the replacement check and distinguishes rejected events before submission and identifies invalid receipts with fixed codes after submission.
+- **Evidence** Simulated wrapped and direct calls exercise required arguments, rejection of file tools, reversible settings and failure reporting. Receipt fixtures verify one POST, fixed diagnostics and response redaction.
 - **Limits** The optional setting affects the global CLI. A cache cannot identify the cause of an earlier failure. Live uploads and visual verification require separate checks.
 
 ## 0.4.6 · Transfer image bytes and preserve earlier QA evidence

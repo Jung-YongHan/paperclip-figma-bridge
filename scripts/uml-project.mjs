@@ -169,7 +169,7 @@ function interactions(root,items,t,qa){
     ['agy','place',t('Tool event and reservation','도구 이벤트와 예약 결과'),1],
     ['place','pc',t('[Rejected] before_post · toolCheck','[거부] before_post · toolCheck'),1],
     ['place','endpoint',t('[Checks pass] POST image once','[검증 통과] POST 이미지 1회')],
-    ['endpoint','place',t('Receipt or uncertain result','배치 응답 또는 결과 불명'),1],
+    ['endpoint','place',t('Receipt or receiptCheck','배치 응답 또는 receiptCheck'),1],
     ['place','agy',t('[Placed] Verify new node','[배치 확인] 노드 검수')],
     ['agy','figma','get_screenshot'],
     ['figma','agy','PNG',1],

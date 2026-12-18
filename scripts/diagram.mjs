@@ -99,7 +99,7 @@ export function diagram(version, lang='en', highlight=true) {
     arrow('M1344 706V805H690V706',state(9));
     text(1018,746,t('HTTPS POST  ·  Registered image bytes once','HTTPS POST  ·  등록 이미지 본문 한 번 전송'),16,fresh,700);
     text(1018,794,t('Private receipt  ·  Node ID + image hash','내부 검증용 응답  ·  노드 ID와 이미지 해시'),15,fresh,650);
-    tile(0,737,t('Placement status','배치 결과'),[i>=10?'before_post · toolCheck':'before_post','post_unconfirmed','placed + visualCheck'],state(9,[10]));
+    tile(0,737,t('Placement status','배치 결과'),[i>=10?'before_post · toolCheck':'before_post',i>=10?'post_unconfirmed · receiptCheck':'post_unconfirmed','placed + visualCheck'],state(9,[10]));
     tile(1,737,t('Follow-up','후속 확인'),[t('Check receipt and node','응답과 노드 대조'),t('Review via CLI if placed','배치 시 CLI로 별도 검수'),t('Never retry an unclear write','결과 불명 시 재전송 금지')],state(9));
     arrow('M639 706V805H565',state(9));across(805,1,0,state(9));
     text(729,870,t('04   Independent offline QA    /    No Figma connection or automatic dispatch','04   별도 오프라인 판정    /    Figma 호출과 자동 재배정 없음'),16,ink,700);

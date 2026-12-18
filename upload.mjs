@@ -213,30 +213,43 @@ export function submitOnce(ticket,asset,signal,send=request){
   });
 }
 
+class ReceiptCheckError extends Error {
+  constructor(code) {
+    super('Unconfirmed image placement.');
+    this.code=code;
+  }
+}
+
+function receiptCheck(condition,code){
+  if(!condition)throw new ReceiptCheckError(code);
+}
+
 export function placement(receipt,cfg,args){
   const ids=new Set(),hashes=new Set();
   function scan(o,depth=0,allowId=false){
-    check(depth<=5 && object(o) && !o.error && !o.isError && o.ok!==false && o.success!==false);
-    check(o.fileKey==null || o.fileKey===keyOf(cfg));
-    check(!/error|failed|denied|pending|cancel|partial|blocked/i.test(o.status||''));
-    if(o.imageHash!=null){check(typeof o.imageHash==='string'&&/^[0-9a-f]{32,128}$/i.test(o.imageHash));hashes.add(o.imageHash)}
+    receiptCheck(depth<=5 && object(o),'receipt_shape');
+    receiptCheck(!o.error && !o.isError && o.ok!==false && o.success!==false,'receipt_failure');
+    receiptCheck(o.fileKey==null || o.fileKey===keyOf(cfg),'receipt_scope');
+    receiptCheck(!/error|failed|denied|pending|cancel|partial|blocked/i.test(o.status||''),'receipt_failure');
+    if(o.imageHash!=null){receiptCheck(typeof o.imageHash==='string'&&/^[0-9a-f]{32,128}$/i.test(o.imageHash),'receipt_invalid_hash');hashes.add(o.imageHash)}
     for(const k of ['nodeId','frameId','targetNodeId','createdNodeId','placedNodeId','newNodeId',...(allowId?['id']:[])]){
-      if(o[k]!=null){check(node(o[k]));ids.add(o[k])}
+      if(o[k]!=null){receiptCheck(node(o[k]),'receipt_invalid_node');ids.add(o[k])}
     }
     for(const k of ['nodeIds','createdNodeIds']){
-      if(o[k]!=null){check(Array.isArray(o[k])&&o[k].length===1&&node(o[k][0]));ids.add(o[k][0])}
+      if(o[k]!=null){receiptCheck(Array.isArray(o[k])&&o[k].length===1&&node(o[k][0]),'receipt_invalid_node');ids.add(o[k][0])}
     }
     for(const k of ['placement','placements','result','data','node','frame','createdNode','placedNode','targetNode','image','createdNodes','results']){
       if(o[k]==null)continue;
       const list=Array.isArray(o[k])?o[k]:[o[k]];
-      check(list.length===1);
+      receiptCheck(list.length===1,'receipt_shape');
       scan(list[0],depth+1,['node','frame','createdNode','placedNode','targetNode','createdNodes','placement','placements'].includes(k));
     }
   }
   scan(receipt);
-  check(hashes.size===1&&ids.size===1);
+  receiptCheck(hashes.size===1,hashes.size?'receipt_multiple_hashes':'receipt_missing_hash');
+  receiptCheck(ids.size===1,ids.size?'receipt_multiple_nodes':'receipt_missing_node');
   const [id]=ids;
-  check(!args.nodeId||args.nodeId===id);
+  receiptCheck(!args.nodeId||args.nodeId===id,'receipt_target');
   return id;
 }
 
@@ -264,7 +277,10 @@ export async function placeImage({root,args,cfg,digest,signal,stillCurrent,reser
     posted=true;
     const receipt=await submitOnce(result.ticket,asset,signal,send);
     if(!(receipt.status>=200&&receipt.status<300))return uncertain('http_status',receipt.status);
-    try{id=placement(receipt.body,cfg,args)}catch{return uncertain('unrecognized_placement',receipt.status)}
+    try{id=placement(receipt.body,cfg,args)}catch(error){
+      return {...uncertain('unrecognized_placement',receipt.status),
+        receiptCheck:error instanceof ReceiptCheckError?error.code:'receipt_shape'};
+    }
   }catch{return posted?uncertain('transport_interrupted'):before('reservation_or_asset_failed')}
   const figmaUrl=cfg.fileUrl+'?node-id='+id.replace(':','-');
   let seen=false;

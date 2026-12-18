@@ -165,7 +165,7 @@
 <rect x="28" y="747" width="4" height="86" rx="2" fill="#3b55bd" stroke="none" />
 <text x="41" y="763" fill="#3b55bd" font-size="17" font-weight="700" text-anchor="start">Placement status</text>
 <text x="41" y="787" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">before_post · toolCheck</text>
-<text x="41" y="807" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">post_unconfirmed</text>
+<text x="41" y="807" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">post_unconfirmed · receiptCheck</text>
 <text x="41" y="827" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">placed + visualCheck</text>
 <rect x="315" y="737" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
 <text x="330" y="763" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">Follow-up</text>

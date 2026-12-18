@@ -180,6 +180,26 @@ test('interrupted, redirected, conflicting or malformed placement cannot be retr
   assert.throws(()=>placement(receipt,config,fill));
   assert.equal(placement({result:{imageHash,targetNodeId:'10:1'}},config,fill),'10:1');
 });
+test('post diagnostics explain the receipt rejection without disclosing its contents',async t=>{
+  const cases=[
+    [{imageHash},'receipt_missing_node'],
+    [{nodeId:'20:1'},'receipt_missing_hash'],
+    [{...receipt, nodeId:'20:2'},'receipt_multiple_nodes'],
+    [{...receipt, fileKey:'private-file-key'},'receipt_scope'],
+    [{...receipt, imageHash:'private-not-a-hash'},'receipt_invalid_hash'],
+    [{...receipt, error:'private-untrusted-response'},'receipt_failure']
+  ];
+  for(const [body, expected] of cases){
+    const net=network(200,body);
+    const result=await placeImage({...make(t),send:net.send});
+    assert.equal(result.receiptCheck,expected);
+    assert.equal(result.outcomeUnknown,true);
+    assert.equal(result.httpStatus,200);
+    assert.equal(net.calls.length,1);
+    assert.ok(!JSON.stringify(result).includes('private-'));
+  }
+});
+
 test('confirmed receipt survives missing post-upload review, with warning',async t=>{
   const net=network(200,{targetNodeId:'10:1',imageHash});
   const r=await placeImage({...make(t),args:fill,send:net.send,review:async()=>{throw Error(ticket)}});
