@@ -2,7 +2,7 @@
 // The explicit release list prevents a new release from inheriting an
 // unreviewed snapshot. A documentation-only bump can reuse its predecessor.
 export function diagram(version, lang='en', highlight=true) {
-  const versions=['0.2.0','0.3.0','0.3.1','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6'];
+  const versions=['0.2.0','0.3.0','0.3.1','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7'];
   const i=versions.indexOf(version);
   if(i<0)throw Error('Review the architecture snapshot for '+version);
   const t=(en,ko)=>lang==='ko'?ko:en;
@@ -89,8 +89,8 @@ export function diagram(version, lang='en', highlight=true) {
   const b=600;
   tile(0,b,'place',[t('File + registered asset','파일과 등록 이미지'),t('Optional target node','교체할 때 대상 노드 지정'),'nodeId + replaceFill']);
   tile(1,b,t('Registered image','등록 이미지'),[t('Local copy and digest','로컬 등록 사본과 해시'),t('No path from the agent','에이전트 경로 입력 금지'),t('Check file access','파일 쓰기 권한 확인')]);
-  tile(2,b,send?t('Scope and integrity','대상과 무결성 검증'):t('Staged file','임시 파일 전달'),send?[t('Check session and target','실행 세션과 대상 대조'),t('Validate upload endpoint','업로드 주소 검증'),t('Recheck image digest','이미지 해시 재확인')]:[t('Copy to job directory','작업 폴더에 임시 복사'),t('Pass the local path','CLI에 파일 위치 전달'),t('Delegate the upload','업로드 수행 요청')],send?state(9):0);
-  tile(3,b,send?t('Reserve only','업로드 주소 요청'):t('Attempt upload','업로드 시도'),send?[t('Inspect fill if requested','교체 시 빈 사각형 확인'),t('Call upload_assets once','upload_assets 한 번 호출'),t('Return the tool event','확인된 도구 응답 반환')]:['upload_assets',t('Use the staged copy','임시 사본 사용'),t('No bridge POST step','Bridge 전송 단계 없음')],send?state(-1,[9]):3);
+  tile(2,b,send?t('Scope and integrity','대상과 무결성 검증'):t('Staged file','임시 파일 전달'),i>=10?[t('Check tool and target','도구와 대상 대조'),t('Verify endpoint + digest','전송 주소와 해시 검증'),t('Block file reads','파일 읽기 차단')]:send?[t('Check session and target','실행 세션과 대상 대조'),t('Validate upload endpoint','업로드 주소 검증'),t('Recheck image digest','이미지 해시 재확인')]:[t('Copy to job directory','작업 폴더에 임시 복사'),t('Pass the local path','CLI에 파일 위치 전달'),t('Delegate the upload','업로드 수행 요청')],send?state(9,[10]):0);
+  tile(3,b,send?t('Reserve only','업로드 주소 요청'):t('Attempt upload','업로드 시도'),i>=10?[t('Optional eager loading','선택적 스키마 사전 로딩'),'use_figma + description','upload_assets × 1']:send?[t('Inspect fill if requested','교체 시 빈 사각형 확인'),t('Call upload_assets once','upload_assets 한 번 호출'),t('Return the tool event','확인된 도구 응답 반환')]:['upload_assets',t('Use the staged copy','임시 사본 사용'),t('No bridge POST step','Bridge 전송 단계 없음')],send?state(-1,[9,10]):3);
   tile(4,b,'Figma MCP',['upload_assets',t('Reservation for this target','등록 대상에 대한 전송 예약'),t('Single-use URL','일회용 업로드 주소')]);
   for(let j=0;j<4;j++)across(b+36,j,j+1);
   across(b+72,4,3);if(send)across(b+72,3,2,state(9));
@@ -98,13 +98,13 @@ export function diagram(version, lang='en', highlight=true) {
     arrow('M729 706V757H1307V706',state(9));
     arrow('M1344 706V805H690V706',state(9));
     text(1018,746,t('HTTPS POST  ·  Registered image bytes once','HTTPS POST  ·  등록 이미지 본문 한 번 전송'),16,fresh,700);
-    text(1018,794,t('Private receipt  ·  Node ID + image hash','내부 검증용 응답  ·  노드 ID와 이미지 해시'),15,fresh,650);
-    tile(0,737,t('Placement status','배치 결과'),['before_post','post_unconfirmed','placed + visualCheck'],state(9));
-    tile(1,737,t('Follow-up','후속 확인'),[t('Check receipt and node','응답과 노드 대조'),t('Review via CLI if placed','배치 시 CLI로 별도 검수'),t('Never retry an unclear write','결과 불명 시 재전송 금지')],state(9));
+    text(1018,794,i>=10?t('Node + hash from receipt or verified readback','응답 또는 독립 조회로 노드와 해시 대조'):t('Private receipt  ·  Node ID + image hash','내부 검증용 응답  ·  노드 ID와 이미지 해시'),15,fresh,650);
+    tile(0,737,t('Placement status','배치 결과'),[i>=10?'before_post · toolCheck':'before_post',i>=10?'post_unconfirmed · receiptCheck':'post_unconfirmed','placed + visualCheck'],state(9,[10]));
+    tile(1,737,t('Follow-up','후속 확인'),[i>=10?'placementProof':t('Check receipt and node','응답과 노드 대조'),t('Review via CLI if placed','배치 시 CLI로 별도 검수'),t('Never retry an unclear write','결과 불명 시 재전송 금지')],state(9,[10]));
     arrow('M639 706V805H565',state(9));across(805,1,0,state(9));
     text(729,870,t('04   Independent offline QA    /    No Figma connection or automatic dispatch','04   별도 오프라인 판정    /    Figma 호출과 자동 재배정 없음'),16,ink,700);
     const fields=[t('Exported comments','내보낸 댓글'),t('Assignment check','업무와 작성자 대조'),t('Earlier evidence','기존 근거 유지'),t('Conflicts and gaps','충돌과 누락 판정'),t('Local JSON report','로컬 JSON 보고서')];
-    fields.forEach((f,j)=>{rect(xs[j],889,w,54,'#e1f6f0',fresh);text(xs[j]+w/2,922,f,16,fresh,650);if(j)across(916,j-1,j,1)});
+    fields.forEach((f,j)=>{const tone=i===9?fresh:neutral;rect(xs[j],889,w,54,i===9?'#e1f6f0':'#f4f7fa',tone);text(xs[j]+w/2,922,f,16,tone,650);if(j)across(916,j-1,j,i===9?1:0)});
     text(729,978,t('Mock tests cover transfer logic. Check the real placement and pixels separately.','모의 시험으로 전송 로직을 확인했습니다. 실제 배치와 이미지 열람은 별도 검증이 필요합니다.'),16,dim);
   }else{
     text(729,747,t('The bridge did not submit the bytes. A reservation alone could leave the result uncertain.','Bridge가 직접 파일을 보내지 않았습니다. 업로드 주소가 발급돼도 실제 전송 여부가 불명확할 수 있었습니다.'),16,warn,650);

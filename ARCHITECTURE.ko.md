@@ -2,13 +2,13 @@
 
 [English](ARCHITECTURE.md) · [StarUML 편집용 프로젝트](docs/architecture.ko.mdj) · [오프라인 버전 비교](docs/bridge-architecture.html) · [배포 점검표](AGENTS.md)
 
-## 현재 전체 구조 · 0.4.6
+## 현재 전체 구조 · 0.4.7
 
 맨 위 행을 왼쪽부터 읽고 응답이 Paperclip으로 돌아오는 화살표를 따라가세요. 아래에는 이미지 검수와 배치, 별도로 실행하는 QA 판정 과정을 표시했습니다. 초록색은 추가, 파란색은 수정, 주황색은 제약을 뜻합니다.
 
 [![Paperclip, 로컬 브리지, Antigravity, Figma의 전체 입출력](docs/architecture.ko.svg)](docs/architecture.ko.svg)
 
-**0.4.6에서는 무엇이 바뀌었나요?** 업로드 주소를 발급받아도 실제 전송 여부가 불확실한 경우가 있었습니다. 이제 Antigravity가 업로드 주소를 받으면 브리지가 대상을 검증하고 등록 이미지를 한 번 전송합니다. Figma의 배치 확인 응답과 시각 검수 결과를 따로 기록합니다. 오프라인 판정기는 최근 댓글이 불완전해도 앞선 검증 기록을 유지합니다.
+**0.4.7의 변경점** 이미지 교체 전에 브리지가 `use_figma`의 `fileKey`, `code`, `description`을 지정합니다. 운영자는 기존 Figma 도구 3개의 스키마를 미리 불러올 수 있습니다. 파일 읽기를 허용하지 않고도 어느 단계에서 검사가 중단됐는지 `toolCheck`로 구분합니다. HTTP 성공 응답의 배치 영수증을 판독하지 못하면 응답 본문을 남기지 않고 `receiptCheck`로 검사 실패 지점을 표시합니다. HTTP 200에서 배치 노드 필드를 인식할 수 없으면 별도 읽기로 대조합니다. 단일 계층 성공 응답에 생소한 노드 ID가 하나 있으면 독립 조회한 ID와 같아야 합니다.
 
 HTML 파일을 내려받아 열면 언어를 바꾸고 변경 전후의 전체 구조를 같은 배율로 비교할 수 있습니다. 아래의 각 버전에서도 해당 시점의 전체 구성도를 펼쳐 볼 수 있습니다.
 
@@ -56,7 +56,9 @@ flowchart TD
     Q -->|"실행 가능"| R["작업 유형 선택"]
     R -->|"노드 조회"| N["CLI로 검수"]
     R -->|"기타 호출"| W["CLI 조회 또는 편집"]
-    R -->|"place"| U["CLI로 업로드 주소 발급"]
+    R -->|"place"| K["교체 시 필수 인수와 빈 사각형 확인"]
+    K -->|"승인된 도구 · 선택적 eager"| U["CLI로 업로드 주소 발급"]
+    K -->|"도구 검사 실패"| Y
     N -->|"본문 응답"| V["구조와 화면 확인 범위 판정"]
     N -->|"대용량 응답"| S["실행, 파일, 노드, 단계 대조"]
     S -->|"복구한 메타데이터"| V
@@ -66,7 +68,10 @@ flowchart TD
     IMG["등록 이미지 데이터"] --> H
     H -->|"검증 통과"| F["0.4.6 · Figma에 POST 한 번"]
     F -->|"해시와 노드 대조 완료"| C["배치 노드 읽기 전용 검수"]
-    H -->|"before_post"| Y["uploadPhase · visualCheck"]
+    F -->|"HTTP 200과 해시, 노드 필드 미인식"| R["페이지·교체 대상 또는 단일 추가 노드와 이미지 채움 대조"]
+    R -->|"일치"| C
+    R -->|"근거 누락 또는 충돌"| Y
+    H -->|"before_post"| Y["uploadPhase · visualCheck · toolCheck"]
     F -->|"post_unconfirmed"| Y
     C -->|"placed"| Y
     Y --> O["작업 이력"]
@@ -161,7 +166,7 @@ flowchart TD
 | `component` | `title`, `variants` | `file`, `property` | 복제한 프레임이 하나면 로컬 컴포넌트, 여러 개면 변형 세트 |
 | `tokens` | `collection`과 항목 한 개 이상 | `file`, `colors`, `spacing`, `textStyles` | 생성하거나 재사용한 로컬 변수와 텍스트 스타일. 같은 이름의 값이 다르면 거절합니다. |
 | `proto` | `links` | `file` | 같은 페이지에서 추가한 프로토타입 연결. 실제 재생은 별도로 확인합니다. |
-| `place` | `asset` | `file`, `nodeId`, `replaceFill` | 새 프레임 또는 빈 사각형에 이미지가 배치됐다는 응답과 별도의 시각 검수 결과 |
+| `place` | `asset` | `file`, `nodeId`, `replaceFill` | 새 프레임 또는 빈 사각형에 이미지가 배치됐다는 응답과 별도의 시각 검수 결과 · 전송 전 실패 시 `reason`과 선택적 `toolCheck` · 영수증 판독 실패 시 `receiptCheck` 및 `post_unconfirmed` 상태 유지 독립 조회로 확인하면 선택적 `placementProof` 반환. 불확실하면 선택적 `readbackCheck`로 원인 구분 |
 
 **입력 조건**
 
@@ -196,9 +201,59 @@ flowchart TD
 - 노드 조회 보고서에는 `metadata`(`complete`, `summary`, `none`), `sectionIds`, `attemptedSections`, `checkedSections`가 포함될 수 있습니다. 시각 검수에는 `pixels`(`full`, `sections`, `none`)가, 비교 시에는 `referencePixels`가 추가됩니다. 복구 과정에서 `result.structure`, `recovery`, `recoveryDetails`, `warnings`가 추가될 수 있습니다.
 - `review`나 `handoff`가 `reported_completed` 또는 `partial`로 끝나고 `result.imageNodes`가 있으면 `stat` 호출당 한 가지 이미지 전달 방식을 고릅니다. `includeImages: true`는 캐시가 있을 때 MCP 이미지 블록을 추가합니다. 캐시가 사라졌다면 `imagesUnavailable: true`가 반환될 수 있습니다. 실제 이미지가 보일 때만 직접 열람으로 기록합니다.
 - `imageMode: "file"`은 `jobId`, `status`, `imageStatus`를 담은 별도 응답을 반환합니다. `ready`가 되면 같은 신뢰 호스트에서 대상과 일치하는 `imageFiles[].path`만 `read_file`로 엽니다. 캐시는 최장 5분간 보관되며 `imageExpiresAt`보다 일찍 만료될 수 있습니다. 열람 성공 여부와 관계없이 즉시 `imageMode: "release"`를 호출하고 `released` 또는 `cleanup_failed`를 확인합니다. 그 밖의 상태는 `pending`과 `unavailable`입니다. 경로, 작업 ID, 이미지 데이터는 공개하지 않습니다.
-- `place`의 `result.uploadPhase`는 `before_post`(이미지 POST 전), `post_unconfirmed`(반영 가능성이 있어 재전송 없이 확인), `placed`(`nodeId`가 포함된 배치 응답)로 구분됩니다. 실패 시 `reason`과 `httpStatus`가 포함될 수 있습니다. 배치가 확인돼도 `visualCheck: "unverified"`일 수 있습니다. `reported_full`은 같은 노드에서 메타데이터와 전체 스크린샷 검수가 모두 성공한 경우에만 표시됩니다.
+- `place`의 `result.uploadPhase`는 `before_post`(이미지 POST 전), `post_unconfirmed`(반영 가능성이 있어 재전송 없이 확인), `placed`(`nodeId`가 포함된 배치 응답)로 구분됩니다. 실패 시 `reason`과 `httpStatus`가 포함될 수 있습니다. 배치가 확인돼도 `visualCheck: "unverified"`일 수 있습니다. `reported_full`은 같은 노드에서 메타데이터와 전체 스크린샷 검수가 모두 성공한 경우에만 표시됩니다. 선택적 `placementProof=post_and_readback`은 HTTP 200의 단일 이미지 해시와 등록 원본의 SHA-1 또는 SHA-256, 변경 없는 SHA-256 등록 정보, Figma의 실제 이미지 채움이 모두 일치할 때만 반환합니다. macOS의 새 프레임은 기존 최상위 노드가 511개 이하여야 하며 같은 페이지에서 기존 순서를 유지한 채 노드가 하나만 추가돼야 합니다. 목록 확인 실패 시 전송을 중단합니다. 교체 시 사전에 확인한 사각형과 페이지가 일치해야 합니다. 매 조회에서 같은 세션의 실행 전 훅과 완료 이벤트가 한 건씩 일치해야 하며 임시 훅 파일은 조회 후 제거합니다. Windows에서는 직접 받은 영수증만 사용합니다. 노드가 누락돼도 재전송하지 않습니다. `readbackCheck`는 범위·응답 구조·해시·등록·조회·노드 대조 실패를 구분합니다.
 
 # 버전별 전체 구조와 변경 이력
+
+## 0.4.7 · 이미지 교체 전 검증과 도구 오류 구분
+
+<details>
+<summary>전체 구성도 · 0.4.7</summary>
+
+![전체 구성도 · 0.4.7](docs/history/0.4.7.ko.svg)
+
+</details>
+
+```mermaid
+sequenceDiagram
+    participant P as Paperclip
+    participant B as 브리지
+    participant A as Antigravity
+    participant F as Figma
+    P->>B: place · 이미지 별칭과 대상
+    opt macOS 새 프레임
+        B->>A: 예약 전 최상위 노드 조회
+        A->>F: use_figma
+        F-->>A: 페이지와 노드 순서
+        A-->>B: 확인된 목록
+    end
+    B->>A: 기존 인증과 도구 사용
+    opt 기존 사각형 교체
+        A->>F: use_figma · fileKey, code, description
+        F-->>A: 대상 ID와 페이지
+    end
+    A->>F: 허용된 경우 upload_assets 한 번
+    F-->>A: 예약 결과
+    A-->>B: 도구 실행 기록과 예약 결과
+    alt 검사 실패
+        B-->>P: before_post · reason과 선택적 toolCheck
+    else 예약 및 대상 검증 성공
+        B->>F: 이미지 한 번 전송
+        F-->>B: 배치 결과
+        opt HTTP 200에 해시 포함, 노드 필드 미인식
+            B->>A: 대상 또는 유일한 추가 노드 조회
+            A->>F: 일치하는 인수로 use_figma 실행
+            F-->>A: 노드, 페이지와 이미지 해시
+            A-->>B: 훅과 세션, 도구 응답 대조
+        end
+        B-->>P: uploadPhase와 검수 여부 또는 선택적 receiptCheck
+    end
+```
+
+- **문제** 지연 로딩 중 파일을 읽으면 예약 검사가 중단될 수 있습니다. 교체 전 확인에 필수인 description이 명시되지 않았고 여러 실패가 같은 오류로 표시됐습니다. 해시만으로 노드를 특정할 수 없습니다.
+- **변경** 기존 세 도구를 선택적으로 미리 불러옵니다. 브리지는 교체 전 확인에 설명을 포함하고, 전송 전에 거부된 이벤트와 전송 후 판독하지 못한 영수증을 고정된 코드로 구분합니다. 별도 읽기로 누락된 노드 ID를 확인합니다.
+- **검증** 모의 직접 호출과 래퍼 호출에서 필수 인수, 승인되지 않은 파일 읽기 차단, 설정 복원과 실패 응답을 확인했습니다. 모의 영수증에서 단일 POST, 고정 진단 코드와 응답 비공개 처리를 검사했습니다. 형제 추가 충돌, 잘못된 대상, 세션 불일치 차단을 모의 검증했습니다. macOS에서 별도 PNG로 교체와 새 프레임을 각각 시험해 placed와 post_and_readback을 확인했습니다. 담당자가 미리보기 두 건을 직접 열어 내용과 비율을 대조하고 파일을 해제했습니다. CLI가 긴 코드를 생략하므로 조회당 512자 이내로 제한합니다.
+- **한계** 설정 변경은 전역 CLI에 적용됩니다. 앞서 미확정으로 끝난 작업은 그대로 보존합니다. 새 시험 결과로 과거 응답을 소급 확정할 수 없습니다. 근거가 부족하거나 충돌하면 미확정으로 유지합니다.
 
 ## 0.4.6 · 이미지 데이터 전송과 이전 QA 검증 기록 보존
 

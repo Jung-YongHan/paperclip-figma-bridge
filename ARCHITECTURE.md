@@ -2,13 +2,13 @@
 
 [한국어](ARCHITECTURE.ko.md) · [Editable StarUML project](docs/architecture.en.mdj) · [Offline version comparison](docs/bridge-architecture.html) · [Release checklist](AGENTS.md)
 
-## Current architecture · 0.4.6
+## Current architecture · 0.4.7
 
 Read the top row from left to right and follow the replies back to Paperclip. The lower rows show image inspection, placement and an independent QA process. Green marks additions, blue marks changes and amber marks constraints.
 
 [![Full data flow for Paperclip, the local bridge, Antigravity and Figma](docs/architecture.en.svg)](docs/architecture.en.svg)
 
-**What changed in 0.4.6?** An upload reservation could leave the actual transfer uncertain. Antigravity now requests the upload URL, the bridge validates it and sends the registered image once, and Figma returns a receipt. Visual verification has a separate result. The offline QA reader retains earlier evidence when a later comment is incomplete.
+**Changes in 0.4.7** The bridge supplies `fileKey`, `code` and `description` for the read-only `use_figma` check. Operators can preload the three existing Figma tool schemas. `toolCheck` distinguishes rejected CLI events while file reads remain blocked. When a successful HTTP response has an unrecognized placement receipt, a fixed `receiptCheck` code identifies the rejected condition without recording the response body. If HTTP 200 lacks a recognized node field, a guarded read can confirm the placement. A single unfamiliar node identifier in a flat success response must agree with the independent read.
 
 Open the HTML file locally to switch languages and compare two consecutive designs at the same scale. Each entry below also opens the full system for that version.
 
@@ -56,7 +56,9 @@ flowchart TD
     Q -->|"Ready to run"| R["Select operation"]
     R -->|"Node reads"| N["Inspect via CLI"]
     R -->|"Other calls"| W["CLI lookup or edit"]
-    R -->|"place"| U["CLI upload reservation"]
+    R -->|"place"| K["Check required fields and empty rectangle for replacement"]
+    K -->|"Approved tools · optional eager"| U["CLI upload reservation"]
+    K -->|"Rejected tool event"| Y
     N -->|"Inline result"| V["Assess read coverage"]
     N -->|"Large result"| S["Check run, file, node and step"]
     S -->|"Decoded metadata"| V
@@ -66,7 +68,10 @@ flowchart TD
     IMG["Registered image bytes"] --> H
     H -->|"Validated"| F["0.4.6 · POST to Figma once"]
     F -->|"Hash and node verified"| C["Read-only review of placed node"]
-    H -->|"before_post"| Y["uploadPhase · visualCheck"]
+    F -->|"HTTP 200, hash without recognized node"| R["Check page, target or single addition and image fill"]
+    R -->|"Exact match"| C
+    R -->|"Missing or conflicting proof"| Y
+    H -->|"before_post"| Y["uploadPhase · visualCheck · toolCheck"]
     F -->|"post_unconfirmed"| Y
     C -->|"placed"| Y
     Y --> O["Job history"]
@@ -161,7 +166,7 @@ Read the JSON string in `content[0].text`. A dash means the tool takes no argume
 | `component` | `title`, `variants` | `file`, `property` | Local component from one copied frame or a variant set from several copies. |
 | `tokens` | `collection` and at least one entry | `file`, `colors`, `spacing`, `textStyles` | Created or reused local variables and text styles. Conflicting values are refused. |
 | `proto` | `links` | `file` | Added same-page prototype links. Verify actual playback separately. |
-| `place` | `asset` | `file`, `nodeId`, `replaceFill` | Placement receipt for a new frame or an empty rectangle, with a separate visual check. |
+| `place` | `asset` | `file`, `nodeId`, `replaceFill` | Placement receipt for a new frame or an empty rectangle, with a separate visual check. Optional `reason` and `toolCheck` on preflight failure. An unrecognized receipt includes `receiptCheck` and remains `post_unconfirmed`. Optional `placementProof` identifies confirmation by readback. An incomplete verification may include a fixed `readbackCheck` code. |
 
 **Input constraints**
 
@@ -196,9 +201,59 @@ Stop polling at any terminal state. Read `finishedAt` and `result`. Completed jo
 - Node reads can report `metadata` (`complete`, `summary`, `none`), `sectionIds`, `attemptedSections` and `checkedSections`. Visual reads add `pixels` (`full`, `sections`, `none`) and `referencePixels` when comparing. Recovery can add `result.structure`, `recovery`, `recoveryDetails` and `warnings`.
 - For a `reported_completed` or `partial` review or handoff with `result.imageNodes`, choose one transport per `stat` call. `includeImages: true` appends cached MCP image blocks when available. A lost cache can yield `imagesUnavailable: true`. Only actual image viewing confirms direct inspection.
 - `imageMode: "file"` returns a separate `jobId`, `status`, `imageStatus` response. On `ready`, open only the matching `imageFiles[].path` with `read_file` on the same trusted host. The cache may expire before `imageExpiresAt` and lasts at most five minutes. Immediately call `imageMode: "release"` even if viewing fails. Check for `released` or `cleanup_failed`. Other statuses include `pending` and `unavailable`. Keep paths, job IDs and image data private.
-- For `place`, `result.uploadPhase` distinguishes `before_post` (no image POST), `post_unconfirmed` (possible change, inspect without resubmitting) and `placed` (receipt with `nodeId`). Failures may include `reason` and `httpStatus`. A receipt can still carry `visualCheck: "unverified"`. `reported_full` requires a successful review of that node with complete metadata and full screenshot evidence.
+- For `place`, `result.uploadPhase` distinguishes `before_post` (no image POST), `post_unconfirmed` (possible change, inspect without resubmitting) and `placed` (receipt with `nodeId`). Failures may include `reason` and `httpStatus`. A receipt can still carry `visualCheck: "unverified"`. `reported_full` requires a successful review of that node with complete metadata and full screenshot evidence. The optional `placementProof=post_and_readback` requires HTTP 200, one SHA-1 or SHA-256 matching the submitted bytes, an unchanged SHA-256 registration and an independent matching Figma image fill. On macOS, a new frame requires at most 511 prior top-level nodes and exactly one addition on the same page in unchanged sibling order. An unavailable inventory stops before POST. For replacement the exact prechecked rectangle and page must match. Every read needs one matching pre-tool hook and completed CLI event in the same session. Temporary hook files are removed after each read. Windows uses direct receipts only. A missing node never triggers a second POST. If reconciliation fails, `readbackCheck` distinguishes scope, receipt shape, digest, registration, read and node mismatches.
 
 # Design history by version
+
+## 0.4.7 · Check the replacement request and distinguish rejected tool events
+
+<details>
+<summary>Full architecture · 0.4.7</summary>
+
+![Full architecture · 0.4.7](docs/history/0.4.7.en.svg)
+
+</details>
+
+```mermaid
+sequenceDiagram
+    participant P as Paperclip
+    participant B as Bridge
+    participant A as Antigravity
+    participant F as Figma
+    P->>B: place · asset alias and target
+    opt New frame on macOS
+        B->>A: Read top-level node IDs before reservation
+        A->>F: use_figma
+        F-->>A: Page and ordered IDs
+        A-->>B: Verified inventory
+    end
+    B->>A: Use existing authentication and tools
+    opt Replace an existing rectangle
+        A->>F: use_figma · fileKey, code, description
+        F-->>A: Eligible node and page
+    end
+    A->>F: If permitted, call upload_assets once
+    F-->>A: Reservation result
+    A-->>B: Tool events and reservation result
+    alt Checks fail
+        B-->>P: before_post · reason and optional toolCheck
+    else Reservation and target verified
+        B->>F: Submit image once
+        F-->>B: Placement result
+        opt HTTP 200 with hash and no recognized node
+            B->>A: Run a guarded read of the target or unique addition
+            A->>F: use_figma with exact arguments
+            F-->>A: Node, page and image hash
+            A-->>B: Correlate hook, session and tool response
+        end
+        B-->>P: uploadPhase, visual status or optional receiptCheck
+    end
+```
+
+- **Problem** A schema read during lazy loading can stop a reservation. The prompt omitted the required description for the replacement check, and multiple failures shared one error. A hash alone does not identify a node.
+- **Change** Operators can preload three existing tools. The bridge supplies a description for the replacement check and distinguishes rejected events before submission and identifies invalid receipts with fixed codes after submission. A separate guarded read can supply the missing identifier.
+- **Evidence** Simulated wrapped and direct calls exercise required arguments, rejection of file tools, reversible settings and failure reporting. Receipt fixtures verify one POST, fixed diagnostics and response redaction. Fixtures reject extra siblings, stale targets and mismatched sessions. On macOS, two isolated live placements using a fresh PNG returned placed and post_and_readback. An independent reviewer opened both previews, verified the content and proportions, and released the files. The CLI truncates long code in the event stream, so each query is bounded at 512 characters.
+- **Limits** The optional setting affects the global CLI. A cache cannot identify the cause of an earlier failure. Earlier unconfirmed jobs retain their original status. A new test cannot certify a historical response. Missing or contradictory evidence leaves the write unconfirmed.
 
 ## 0.4.6 · Transfer image bytes and preserve earlier QA evidence
 

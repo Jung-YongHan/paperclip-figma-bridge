@@ -214,13 +214,13 @@ function viewerReceipt(s,entryList,work,cwd){
   return {nodeId,status:text.trim()?'output_unrecognized':'output_empty'};
 }
 
-export function traceReader({cwd,config,args,operation,viewFiles,home=homedir(),startedAt=Date.now()}) {
+export function traceReader({cwd,config,args,operation,viewFiles,readCheck,home=homedir(),startedAt=Date.now()}) {
   const work=realpathSync.native(cwd);
   const key=new URL(config.fileUrl).pathname.split('/')[2];
   const allowed=new Set([args.nodeId,args.compareId,...(args.sections||[])].filter(Boolean));
   const servers=config.figmaServerName?[config.figmaServerName.toLowerCase()]:serverNames;
   let buffer='',size=0,id,root,terminal='',invalid=false,legacy=false,linesRead=0,matched=0,rejected=0,inlineBudget=24*MiB;
-  const upload=operation==='place'?ticketReader(config,args,servers):null;
+  const upload=readCheck || (operation==='place'?ticketReader(config,args,servers):null);
   const steps=new Set(), files=[], seen=new Set();
   const receipts=new Map();
   let viewProblem;
@@ -311,6 +311,7 @@ export function traceReader({cwd,config,args,operation,viewFiles,home=homedir(),
     finish(){
       line(buffer);
       const valid=!!(terminal && id && !invalid);
+      if(readCheck)return {out:'',reservation:{...readCheck.finish(valid,valid?JSON.parse(terminal).response:null),session:id}};
       if(upload)return {out:'',reservation:upload.finish(valid,valid?JSON.parse(terminal).response:null)};
       return {out:(valid || (legacy && linesRead===1))?terminal:'{}',seen:valid && !viewProblem?seen:new Set(),
         viewTrace:viewFiles?{receipts,problem:valid?viewProblem:'invalid_trace'}:undefined,

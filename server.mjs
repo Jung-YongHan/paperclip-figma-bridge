@@ -6,10 +6,11 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
-const VERSION = '0.4.6';
+const VERSION = '0.4.7';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 import { toolList, validate, isWrite } from './actions.mjs';
 import { resolveFile, listFiles } from './files.mjs';
+import {guardedRead} from './placement-read.mjs';
 import {placeImage} from './upload.mjs';
 import { listAssets, assetDigest } from './assets.mjs';
 import {traceReader} from './spill.mjs';
@@ -40,7 +41,8 @@ export function runAgy(prompt, config, operation, signal, context = {}) {
     try {
       const env={...process.env};
       for(const key of Object.keys(env))if(/^FIGMA_.*TOKEN$/i.test(key)||key==='PAPERCLIP_API_KEY')delete env[key];
-      if(streaming)trace=traceReader({cwd:context.cwd,config,args:context.args,operation,viewFiles:context.viewFiles,home:context.home});
+      if(context.readCheck)args.push('--disable-slash-commands','--settings',JSON.stringify({permissions:{deny:['command(*)','read_file(*)','write_file(*)','read_url(*)','execute_url(*)','mcp(figma/upload_assets)']}}));
+      if(streaming)trace=traceReader({readCheck:context.readCheck,cwd:context.cwd,config,args:context.args,operation,viewFiles:context.viewFiles,home:context.home});
       child = (context.launch || spawn)(config.agyPath, args, {env,
         cwd: context.cwd || join(ROOT, 'work'), shell: false, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true
       });
@@ -100,7 +102,7 @@ export function runAgy(prompt, config, operation, signal, context = {}) {
 }
 
 export function createExecutor(config, {
-  drafts = false, runner = runAgy, uploadRequest, root = ROOT, log = msg => console.log(msg),
+  drafts = false, runner = runAgy, placementRead = guardedRead, uploadRequest, root = ROOT, log = msg => console.log(msg),
   maxConcurrent = config.maxConcurrent, maxQueued = config.maxQueued
 } = {}) {
   configOK(config);
@@ -132,6 +134,8 @@ export function createExecutor(config, {
         if(assetDigest(root,args.asset)!==digest)throw Error('Image changed while queued.');
         return await placeImage({root,args,cfg,digest,signal,send:uploadRequest,
           stillCurrent:()=>targetFor(name,args)===key,
+          snapshot:process.platform==='win32'?undefined:()=>placementRead(runner,cfg,signal,cwd),
+          readback:(id,baseline,server)=>placementRead(runner,cfg,signal,cwd,id,baseline,server),
           reserve:prompt=>runner(prompt,cfg,'place',signal,{cwd,args}),
           review:async nodeId=>{
             const read={file:args.file||'test',nodeId,focus:'Inspect this image placement for visible content, distortion and clipping. No edits.'};

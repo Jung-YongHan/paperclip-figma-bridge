@@ -98,7 +98,7 @@ export function dataflow({id,ownerId,name,lang}) {
     const {node,flow}=sheet('place',t('02 · Registered image placement','02 · 등록 이미지 배치'));
     node('agent','ExternalEntity','',0,0,'Paperclip agent','Paperclip 에이전트');
     node('gate','Process','2.1',1,0,'Validate write access','쓰기 권한 검증');
-    node('cli','Process','2.2',2,0,'Reserve via Antigravity','Antigravity로 전송 예약');
+    node('cli','Process','2.2',2,0,'Reserve and read back','예약과 독립 조회');
     node('figma','ExternalEntity','',3,0,'Figma MCP','Figma MCP');
     node('serve','Process','2.7',0,1,'Return job status','작업 상태 반환');
     node('registry','DataStore','D4',1,1,'Files and assets','등록 파일과 에셋');
@@ -110,18 +110,18 @@ export function dataflow({id,ownerId,name,lang}) {
     node('upload','ExternalEntity','',3,2,'Figma upload service','Figma 업로드 서비스');
     flow('agent','gate','place · file, asset, target','place · 파일, 에셋, 대상');
     flow('registry','gate','Aliases and permissions','별칭과 권한');
-    flow('gate','cli','File and target node','파일과 대상 노드');
-    flow('cli','figma','upload_assets · target','upload_assets · 배치 대상');
-    flow('figma','event','One-time upload URL','일회용 전송 주소');
-    flow('event','scope','Session and reservation','세션과 예약 정보');
+    flow('gate','cli','Target + description','대상과 검사 설명');
+    flow('cli','figma','use_figma / upload_assets','use_figma / upload_assets');
+    flow('figma','event','Upload URL or node proof','일회용 주소 또는 노드 근거');
+    flow('event','scope','Session and evidence','세션과 검증 근거');
     flow('registry','scope','Image bytes and digest','이미지와 해시');
     flow('scope','post','Verified URL and bytes','검증된 주소와 이미지');
     flow('post','upload','HTTPS POST · image','HTTPS POST · 이미지',-17);
-    flow('upload','post','Node ID and image hash','노드 ID와 이미지 해시',17);
-    flow('post','report','Receipt or uncertainty','배치 응답 또는 결과 불명');
+    flow('upload','post','Hash and optional node ID','해시와 선택적 노드 ID',17);
+    flow('post','report','Receipt or readback proof','배치 응답 또는 조회 근거');
     flow('report','jobs','uploadPhase · visualCheck','uploadPhase · visualCheck');
     flow('jobs','serve','Result and node ID','결과와 노드 ID');
-    flow('serve','agent','Status and evidence','상태와 검증 근거');
+    flow('serve','agent','Status / toolCheck','상태 / toolCheck');
   }
   return model;
 }

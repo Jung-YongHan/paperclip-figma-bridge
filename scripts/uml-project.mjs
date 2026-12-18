@@ -5,7 +5,7 @@ import { sequence } from './uml-sequence.mjs';
 import { dataflow } from './uml-dataflow.mjs';
 
 // Append each released design here explicitly. Never infer historical features from the live schema.
-const designs=['0.2.0','0.3.0','0.3.1','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6'];
+const designs=['0.2.0','0.3.0','0.3.1','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7'];
 const notes=[
   ['Single remote job. A concurrent request can be rejected.','원격 작업 한 건만 실행하며 실행 중인 요청이 있으면 다음 요청을 거절합니다.'],
   ['Independent jobs can overlap. Writes lock their file.','독립 작업을 함께 실행하고 같은 파일을 편집하는 동안 다른 작업을 대기시킵니다.'],
@@ -16,7 +16,8 @@ const notes=[
   ['Decode more screenshot formats. Retain verified sections.','스크린샷 형식 지원을 늘리고 이미 검수한 영역을 보존합니다.'],
   ['Verify viewer evidence and check digits for supported images.','뷰어의 이미지 열람 증거를 확인합니다. 지원하는 이미지에는 확인 숫자를 사용합니다.'],
   ['Agents can view temporary PNGs and release them immediately.','에이전트가 임시 PNG를 열람한 뒤 즉시 해제할 수 있습니다.'],
-  ['The CLI reserves the upload. The bridge sends the image once.','CLI가 업로드를 예약하고 브리지가 이미지 본문을 한 번 전송합니다.']
+  ['The CLI reserves the upload. The bridge sends the image once.','CLI가 업로드를 예약하고 브리지가 이미지 본문을 한 번 전송합니다.'],
+  ['Check the reservation and confirm hash-only responses through an independent read.','예약 검사를 수행하고 이미지 해시만 반환되면 별도 조회로 배치를 확인합니다.']
 ];
 
 function snapshot(owner,release,t,brand,first){
@@ -44,7 +45,7 @@ function snapshot(owner,release,t,brand,first){
   box('mcp',1,0,t('MCP endpoint','MCP 서버'),status(0,[2,3,8]),t('Local access, argument validation and file permissions.','로컬 인증, 입력 형식과 파일 권한을 확인합니다.'));
   box('queue',2,0,i?t('Job scheduler','작업 스케줄러'):t('Single job','단일 작업'),i?status(1,[2,3]):'limit',
     i?t('Default limits are 2 running and 16 waiting. File writes run exclusively.','기본 한도는 실행 2건과 대기 16건입니다. 같은 파일의 쓰기는 순서대로 처리합니다.'):history);
-  box('agy',3,0,'Antigravity CLI',status(0,[4,9]),t('Sandboxed command using an existing Figma session.','기존 Figma 인증으로 샌드박스에서 실행합니다.'));
+  box('agy',3,0,'Antigravity CLI',status(0,[4,9,10]),t('Sandboxed command using an existing Figma session.','기존 Figma 인증으로 샌드박스에서 실행합니다.'));
   box('figma',3,1,'Figma MCP',status(0),t('Authenticated Figma operations.','인증된 Figma 도구를 호출합니다.'));
   box('design',3,2,'Figma Design',status(0),t('Editable nodes, files, interactions and resources.','편집 가능한 노드, 파일, 상호작용과 리소스를 보관합니다.'));
   box('inspect',2,1,i>=3?t('Read coverage','검수 범위 판정'):t('Inline results','인라인 응답'),status(0,[3,4,6]),
@@ -74,14 +75,14 @@ function snapshot(owner,release,t,brand,first){
     edge('inspect','rest','REST',status(3));edge('rest','design',t('Separate token','별도 토큰'),status(3));
   }
   box('assets',0,3,t('Asset registry','등록 에셋 저장소'),status(0),t('Resolve a local asset alias and digest.','등록된 별칭으로 이미지와 해시를 조회합니다.'));
-  box('place',1,3,t('Image placement','이미지 배치'),status(0,[9]),t('place accepts a registered asset. A replacement needs nodeId and replaceFill.','place는 등록 에셋을 받습니다. 교체에는 nodeId와 replaceFill이 필요합니다.'));
+  box('place',1,3,t('Image placement','이미지 배치'),status(0,[9,10]),t('place accepts a registered asset. A replacement needs nodeId and replaceFill.','place는 등록 에셋을 받습니다. 교체에는 nodeId와 replaceFill이 필요합니다.'));
   box('upload',2,3,i>=9?t('HTTPS uploader','HTTPS 전송 모듈'):t('CLI upload request','CLI 업로드 요청'),i>=9?status(9):'limit',description[1]);
   box('endpoint',3,3,t('Figma upload service','Figma 업로드 서비스'),'base',t('A reservation and a placement receipt represent different stages.','주소 발급과 실제 배치 응답은 별개입니다.'));
   edge('place','assets',t('Asset alias','이미지 별칭'));
-  edge('place','upload',i>=9?t('Verified image','검증된 이미지'):t('Staged copy','임시 사본'),status(0,[9]));
+  edge('place','upload',i>=9?t('Verified image','검증된 이미지'):t('Staged copy','임시 사본'),status(0,[9,10]));
   edge('upload','endpoint',i>=9?'HTTPS POST':'upload_assets',i>=9?status(9):'limit');
   edge('endpoint','design',t('Image fill','이미지 채움'));
-  const msg=i>=9?t('The CLI calls upload_assets. The bridge sends the image. Check visualCheck after placement.','CLI가 upload_assets로 주소를 받으면 브리지가 전송합니다. 배치 후 visualCheck를 확인합니다.'):
+  const msg=i>=10?t('Check code and description. Match the POST hash to a verified node. Inspect toolCheck and placementProof.','설명과 검사 코드를 대조합니다. 전송 해시와 노드가 일치하는지 확인하고 toolCheck와 placementProof를 구분합니다.'):i>=9?t('The CLI calls upload_assets. The bridge sends the image. Check visualCheck after placement.','CLI가 upload_assets로 주소를 받으면 브리지가 전송합니다. 배치 후 visualCheck를 확인합니다.'):
     t('A request alone does not establish whether the image was placed.','요청만으로 실제 이미지 배치를 확인할 수 없습니다.');
   textView(d,'placement',{left:39,top:518,width:228,height:101},msg,true,13);
   textView(d,'summary',{left:39,top:836,width:1408,height:48},t('Release','버전')+' '+version+'    '+t(...notes[i]),false,16);
@@ -158,14 +159,23 @@ function interactions(root,items,t,qa){
     ['pc','mcp','stat(jobId, imageMode=release)'],['mcp','cache',t('Release this job’s PNGs','해당 작업의 PNG 해제')],
     ['cache','mcp','released / cleanup_failed',1],['mcp','pc','imageStatus',1]
   ]);
-  draw('place',t('03   Image placement · 0.4.6','03   이미지 배치 · 0.4.6'),['pc','place','agy','figma','endpoint'],[
+  draw('place',t('03   Image placement · 0.4.7','03   이미지 배치 · 0.4.7'),['pc','place','agy','figma','endpoint'],[
     ['pc','place','place(file, asset, …)'],
     ['place','agy',t('Reserve for verified target','등록 대상에 전송 예약')],
+    ['agy','figma',t('[New] page inventory','[신규] 페이지 목록')],
+    ['figma','agy',t('Ordered node IDs','노드 ID와 순서'),1],
+    ['agy','figma',t('[Replace] use_figma + description','[교체] use_figma + description')],
+    ['figma','agy',t('Eligible node and page','대상 노드와 페이지'),1],
     ['agy','figma','upload_assets'],
     ['figma','agy',t('Single-use endpoint','일회용 업로드 주소'),1],
     ['agy','place',t('Tool event and reservation','도구 이벤트와 예약 결과'),1],
+    ['place','pc',t('[Rejected] before_post · toolCheck','[거부] before_post · toolCheck'),1],
     ['place','endpoint',t('[Checks pass] POST image once','[검증 통과] POST 이미지 1회')],
-    ['endpoint','place',t('Receipt or uncertain result','배치 응답 또는 결과 불명'),1],
+    ['endpoint','place',t('Receipt or receiptCheck','배치 응답 또는 receiptCheck'),1],
+    ['place','agy',t('[Hash only] guarded read','[해시만 수신] 제한된 조회')],
+    ['agy','figma','use_figma'],
+    ['figma','agy',t('Page, node and hash','페이지, 노드와 해시'),1],
+    ['agy','place','placementProof',1],
     ['place','agy',t('[Placed] Verify new node','[배치 확인] 노드 검수')],
     ['agy','figma','get_screenshot'],
     ['figma','agy','PNG',1],

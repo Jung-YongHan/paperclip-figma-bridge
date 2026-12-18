@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1458 1052" width="1458" height="1052" role="img" aria-labelledby="title desc" font-family="Inter, Apple SD Gothic Neo, Noto Sans CJK KR, Arial, sans-serif"><title id="title">System architecture   /   v0.4.6</title><desc id="desc">Requests go from Paperclip through the local bridge and the authenticated CLI to Figma. Follow the return arrows for data and results.</desc><defs>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1458 1052" width="1458" height="1052" role="img" aria-labelledby="title desc" font-family="Inter, Apple SD Gothic Neo, Noto Sans CJK KR, Arial, sans-serif"><title id="title">System architecture   /   v0.4.7</title><desc id="desc">Requests go from Paperclip through the local bridge and the authenticated CLI to Figma. Follow the return arrows for data and results.</desc><defs>
 <marker id="tip0" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5L0 10Z" fill="#557487"/></marker>
 <marker id="tip1" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5L0 10Z" fill="#007668"/></marker>
 <marker id="tip2" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5L0 10Z" fill="#3b55bd"/></marker>
 <marker id="tip3" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5L0 10Z" fill="#a34a2c"/></marker>
 </defs>
 <rect x="0" y="0" width="1458" height="1052" rx="0" fill="#ffffff" stroke="none" />
-<text x="22" y="31" fill="#152f41" font-size="21" font-weight="700" text-anchor="start">System architecture   /   v0.4.6</text>
+<text x="22" y="31" fill="#152f41" font-size="21" font-weight="700" text-anchor="start">System architecture   /   v0.4.7</text>
 <text x="22" y="56" fill="#415c70" font-size="14" font-weight="400" text-anchor="start">Request →   ·   Result ←   ·   Full configuration with draft tools enabled</text>
 <rect x="905" y="24" width="12" height="12" rx="3" fill="#557487" stroke="none" />
 <text x="923" y="36" fill="#415c70" font-size="14" font-weight="500" text-anchor="start">Unchanged</text>
@@ -134,18 +134,18 @@
 <text x="330" y="650" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Local copy and digest</text>
 <text x="330" y="670" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">No path from the agent</text>
 <text x="330" y="690" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Check file access</text>
-<rect x="604" y="600" width="250" height="106" rx="9" fill="#e1f6f0" stroke="#007668" />
-<rect x="606" y="610" width="4" height="86" rx="2" fill="#007668" stroke="none" />
-<text x="619" y="626" fill="#007668" font-size="17" font-weight="700" text-anchor="start">Scope and integrity</text>
-<text x="619" y="650" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Check session and target</text>
-<text x="619" y="670" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Validate upload endpoint</text>
-<text x="619" y="690" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Recheck image digest</text>
+<rect x="604" y="600" width="250" height="106" rx="9" fill="#ebf0ff" stroke="#3b55bd" />
+<rect x="606" y="610" width="4" height="86" rx="2" fill="#3b55bd" stroke="none" />
+<text x="619" y="626" fill="#3b55bd" font-size="17" font-weight="700" text-anchor="start">Scope and integrity</text>
+<text x="619" y="650" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Check tool and target</text>
+<text x="619" y="670" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Verify endpoint + digest</text>
+<text x="619" y="690" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Block file reads</text>
 <rect x="893" y="600" width="250" height="106" rx="9" fill="#ebf0ff" stroke="#3b55bd" />
 <rect x="895" y="610" width="4" height="86" rx="2" fill="#3b55bd" stroke="none" />
 <text x="908" y="626" fill="#3b55bd" font-size="17" font-weight="700" text-anchor="start">Reserve only</text>
-<text x="908" y="650" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Inspect fill if requested</text>
-<text x="908" y="670" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Call upload_assets once</text>
-<text x="908" y="690" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Return the tool event</text>
+<text x="908" y="650" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Optional eager loading</text>
+<text x="908" y="670" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">use_figma + description</text>
+<text x="908" y="690" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">upload_assets × 1</text>
 <rect x="1182" y="600" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
 <text x="1197" y="626" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">Figma MCP</text>
 <text x="1197" y="650" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">upload_assets</text>
@@ -156,40 +156,40 @@
 <path d="M854 636H893" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
 <path d="M1143 636H1182" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
 <path d="M1182 672H1143" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
-<path d="M893 672H854" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
-<path d="M729 706V757H1307V706" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
-<path d="M1344 706V805H690V706" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
+<path d="M893 672H854" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<path d="M729 706V757H1307V706" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<path d="M1344 706V805H690V706" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
 <text x="1018" y="746" fill="#007668" font-size="16" font-weight="700" text-anchor="middle">HTTPS POST  ·  Registered image bytes once</text>
-<text x="1018" y="794" fill="#007668" font-size="15" font-weight="650" text-anchor="middle">Private receipt  ·  Node ID + image hash</text>
-<rect x="26" y="737" width="250" height="106" rx="9" fill="#e1f6f0" stroke="#007668" />
-<rect x="28" y="747" width="4" height="86" rx="2" fill="#007668" stroke="none" />
-<text x="41" y="763" fill="#007668" font-size="17" font-weight="700" text-anchor="start">Placement status</text>
-<text x="41" y="787" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">before_post</text>
-<text x="41" y="807" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">post_unconfirmed</text>
+<text x="1018" y="794" fill="#007668" font-size="15" font-weight="650" text-anchor="middle">Node + hash from receipt or verified readback</text>
+<rect x="26" y="737" width="250" height="106" rx="9" fill="#ebf0ff" stroke="#3b55bd" />
+<rect x="28" y="747" width="4" height="86" rx="2" fill="#3b55bd" stroke="none" />
+<text x="41" y="763" fill="#3b55bd" font-size="17" font-weight="700" text-anchor="start">Placement status</text>
+<text x="41" y="787" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">before_post · toolCheck</text>
+<text x="41" y="807" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">post_unconfirmed · receiptCheck</text>
 <text x="41" y="827" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">placed + visualCheck</text>
-<rect x="315" y="737" width="250" height="106" rx="9" fill="#e1f6f0" stroke="#007668" />
-<rect x="317" y="747" width="4" height="86" rx="2" fill="#007668" stroke="none" />
-<text x="330" y="763" fill="#007668" font-size="17" font-weight="700" text-anchor="start">Follow-up</text>
-<text x="330" y="787" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Check receipt and node</text>
+<rect x="315" y="737" width="250" height="106" rx="9" fill="#ebf0ff" stroke="#3b55bd" />
+<rect x="317" y="747" width="4" height="86" rx="2" fill="#3b55bd" stroke="none" />
+<text x="330" y="763" fill="#3b55bd" font-size="17" font-weight="700" text-anchor="start">Follow-up</text>
+<text x="330" y="787" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">placementProof</text>
 <text x="330" y="807" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Review via CLI if placed</text>
 <text x="330" y="827" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Never retry an unclear write</text>
-<path d="M639 706V805H565" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
-<path d="M315 805H276" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
+<path d="M639 706V805H565" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<path d="M315 805H276" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
 <text x="729" y="870" fill="#152f41" font-size="16" font-weight="700" text-anchor="middle">04   Independent offline QA    /    No Figma connection or automatic dispatch</text>
-<rect x="26" y="889" width="250" height="54" rx="10" fill="#e1f6f0" stroke="#007668" />
-<text x="151" y="922" fill="#007668" font-size="16" font-weight="650" text-anchor="middle">Exported comments</text>
-<rect x="315" y="889" width="250" height="54" rx="10" fill="#e1f6f0" stroke="#007668" />
-<text x="440" y="922" fill="#007668" font-size="16" font-weight="650" text-anchor="middle">Assignment check</text>
-<path d="M276 916H315" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
-<rect x="604" y="889" width="250" height="54" rx="10" fill="#e1f6f0" stroke="#007668" />
-<text x="729" y="922" fill="#007668" font-size="16" font-weight="650" text-anchor="middle">Earlier evidence</text>
-<path d="M565 916H604" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
-<rect x="893" y="889" width="250" height="54" rx="10" fill="#e1f6f0" stroke="#007668" />
-<text x="1018" y="922" fill="#007668" font-size="16" font-weight="650" text-anchor="middle">Conflicts and gaps</text>
-<path d="M854 916H893" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
-<rect x="1182" y="889" width="250" height="54" rx="10" fill="#e1f6f0" stroke="#007668" />
-<text x="1307" y="922" fill="#007668" font-size="16" font-weight="650" text-anchor="middle">Local JSON report</text>
-<path d="M1143 916H1182" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
+<rect x="26" y="889" width="250" height="54" rx="10" fill="#f4f7fa" stroke="#557487" />
+<text x="151" y="922" fill="#557487" font-size="16" font-weight="650" text-anchor="middle">Exported comments</text>
+<rect x="315" y="889" width="250" height="54" rx="10" fill="#f4f7fa" stroke="#557487" />
+<text x="440" y="922" fill="#557487" font-size="16" font-weight="650" text-anchor="middle">Assignment check</text>
+<path d="M276 916H315" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<rect x="604" y="889" width="250" height="54" rx="10" fill="#f4f7fa" stroke="#557487" />
+<text x="729" y="922" fill="#557487" font-size="16" font-weight="650" text-anchor="middle">Earlier evidence</text>
+<path d="M565 916H604" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<rect x="893" y="889" width="250" height="54" rx="10" fill="#f4f7fa" stroke="#557487" />
+<text x="1018" y="922" fill="#557487" font-size="16" font-weight="650" text-anchor="middle">Conflicts and gaps</text>
+<path d="M854 916H893" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<rect x="1182" y="889" width="250" height="54" rx="10" fill="#f4f7fa" stroke="#557487" />
+<text x="1307" y="922" fill="#557487" font-size="16" font-weight="650" text-anchor="middle">Local JSON report</text>
+<path d="M1143 916H1182" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
 <text x="729" y="978" fill="#415c70" font-size="16" font-weight="400" text-anchor="middle">Mock tests cover transfer logic. Check the real placement and pixels separately.</text>
 <text x="729" y="1024" fill="#415c70" font-size="14" font-weight="400" text-anchor="middle">Arrows show the direction of data flow. Each snapshot includes the capabilities available at that point.</text>
 </svg>
