@@ -185,6 +185,14 @@ node assets.mjs list
 
 예약 응답 형식이나 전송 주소가 예상과 다르면 전송하지 않습니다. `unsupported_endpoint` 또는 `reservation_format`이 뜨면 서명 주소나 원본 로그를 공유하지 말고 오류 구분만 기록하세요. 이전 버전에서 결과가 불명확했던 요청은 업데이트 후에도 다시 보내지 마세요.
 
+### 전송 전에 중단된 업로드 확인
+
+브리지 설치 폴더에서 `node scripts/check-upload.mjs`를 실행합니다. 로컬 브리지 설정, CLI의 전역 서버 설정, 도구 세 개의 스키마 캐시에서 설정 상태와 알려진 인수 이름만 표시합니다. CLI 실행, 업로드 예약, 전송, 설정 변경, 과거 대화 열람은 수행하지 않습니다. 캐시 존재 여부만으로 실제 호출을 확정할 수 없으며 작업 공간과 플러그인 설정에 따라 실제 동작이 달라질 수 있습니다.
+
+`before_post`와 `reason=unexpected_tool`이 함께 나오면 선택 필드 `toolCheck`로 처음 거부된 단계를 구분합니다. `file_read`는 파일 도구 호출이며 어떤 파일인지는 기록하지 않습니다. `server`는 호출에 지정한 서버를 신뢰 목록에서 확인하지 못했다는 뜻입니다. `parameters`와 `arguments`는 인수 형식 오류이고 `event_shape`, `tool_failed`, `not_allowed`는 각각 이벤트 불일치, 호출 실패, 허용되지 않은 도구입니다. 이전 기록에는 이 필드가 없습니다. 정상적인 도구 탐색이나 사전 확인만 있었으면 `missing_reservation`으로 표시합니다.
+
+Antigravity는 [도구를 필요할 때 불러오는 과정](https://antigravity.google/docs/mcp/#tool-loading-lazy-vs-eager)에서 스키마 파일을 읽을 수 있습니다. 이 동작이 업로드 검사와 충돌하면 기존 Figma 서버 설정에서 허용된 도구의 `tools.use_figma.eager`, `tools.upload_assets.eager`를 `true`로 설정해 미리 불러올 수 있습니다. 새 프레임을 생성할 때는 `tools.get_metadata.eager`도 확인합니다. 기존 설정과 필터, 권한, 샌드박스와 업로드 검사는 유지합니다. 이 설정은 선택 사항이며 업로드를 재실행하지 않습니다. 원문 로그와 설정 파일은 공유하지 마세요.
+
 ### QA 재판정
 
 `node qa/regrade.mjs < report-input.json`으로 하나의 업무에 있는 담당자 댓글을 순서대로 대조합니다. 이전 근거를 유지하고, 중단 또는 충돌이 있으면 검토 대상으로 표시합니다. [입력 예시와 판정 기준](qa/README.md)을 확인하세요. 이 도구는 외부 연결이나 업무 변경 없이 로컬에서 실행됩니다.

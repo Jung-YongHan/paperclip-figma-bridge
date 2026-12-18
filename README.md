@@ -187,6 +187,14 @@ The bridge checks the [upload_assets](https://developers.figma.com/docs/figma-mc
 
 Unexpected reservation formats or endpoints stop the upload. Report the reason code without signed URLs or raw logs. Never resubmit an uncertain placement after upgrading.
 
+### Check an upload that stopped before submission
+
+Run `node scripts/check-upload.mjs` from the bridge root. The offline check reads local bridge settings, the global CLI server configuration and the three cached tool schemas. It prints configured modes and known parameter names only. It never runs the CLI, makes a reservation, sends bytes, writes configuration or opens past conversations. A cached schema does not prove which tool ran. Workspace or plugin settings may differ.
+
+For `before_post` with `reason=unexpected_tool`, an optional `toolCheck` identifies the first rejected step. `file_read` indicates a file tool and does not identify the file. `server` means the wrapper did not match a trusted server. `parameters` and `arguments` indicate an invalid envelope. `event_shape`, `tool_failed` and `not_allowed` indicate an inconsistent event, an unsuccessful call or an unsupported tool. Older results do not have this field. A trace consisting only of recognized discovery or preflight calls now reports `missing_reservation`.
+
+Antigravity may consult schema files during [lazy tool loading](https://antigravity.google/docs/mcp/#tool-loading-lazy-vs-eager). If this conflicts with the upload policy, review the existing Figma server entry. For approved tools only, set `tools.use_figma.eager` and `tools.upload_assets.eager` to `true` and consider `tools.get_metadata.eager` for a new frame. Preserve existing settings, filters and permissions. This is an optional CLI configuration change, not a retry. Keep the sandbox and the upload checks enabled. Never post raw logs or settings.
+
 ### Regrade existing QA evidence
 
 Run `node qa/regrade.mjs < report-input.json` to reconcile multiple comments from one verified assignment. The [offline checker](qa/README.md) retains earlier evidence, flags conflicts and never contacts Paperclip or resumes a task.

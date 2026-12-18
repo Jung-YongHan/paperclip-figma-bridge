@@ -76,33 +76,48 @@ function argsOf(raw){
   const o=typeof raw==='string'?JSON.parse(raw):raw;
   check(object(o));return o;
 }
-function identify(s,servers){
+// Keep user-controlled tool names, paths, errors and arguments out of job results.
+const toolChecks=new Set(['event_shape','tool_failed','file_read','parameters','server','arguments','not_allowed']);
+function identify(s,servers,mark){
+  mark('event_shape');
   const t=s.tool_info,name=s.tool_name;
-  check(t && t.name===name && typeof name==='string' && s.state==='DONE' &&
-    !t.error&&!s.error&&!t.isError);
+  check(t && t.name===name && typeof name==='string');
+  mark('tool_failed');
+  check(s.state==='DONE' && !t.error&&!s.error&&!t.isError);
   if(['list_mcp_tools','get_mcp_tool_schema','search_tools','list_tools','find_tool','get_tool_schema'].includes(name))return null;
+  if(name==='read_file'||name==='view_file'){
+    mark('file_read');
+    throw Error('File reads are not accepted during an upload.');
+  }
+  mark('parameters');
   const params=argsOf(t.parameters);
   if(name==='call_mcp_tool'){
+    mark('server');
     const server=params.ServerName?.toLowerCase();
     check(servers.includes(server));
+    mark('arguments');
     return {server,tool:params.ToolName,a:argsOf(params.Arguments),out:t.output};
   }
   for(const server of servers)for(const tool of ['get_metadata','use_figma','upload_assets']){
     if(['mcp_'+server+'_'+tool,'mcp__'+server+'__'+tool].includes(name.toLowerCase()))
       return {server,tool,a:params,out:t.output};
   }
+  mark('not_allowed');
   throw Error('Unexpected tool.');
 }
 
 export function ticketReader(cfg,args,servers){
   const fileKey=keyOf(cfg),id=args.nodeId;
   let bad=false,server,page,approved=false,ticket,previous=-1,reason='missing_reservation';
+  let toolCheck;
   function step(s){
     if(bad)return;
     try{
+      const prior=reason;
       reason='unexpected_tool';
-      const call=identify(s,servers);
-      if(!call)return;
+      const call=identify(s,servers,code=>{toolCheck=code});
+      toolCheck=undefined;
+      if(!call){reason=prior;return;}
       server ??= call.server;
       const {tool,a,out}=call;
       reason='scope_mismatch';
@@ -113,12 +128,12 @@ export function ticketReader(cfg,args,servers){
         check(!approved && typeof a.code==='string' && a.code.trim()===precheck(id));
         const result=unpack(out);
         check(result.eligible===id && node(result.pageId));
-        page=result.pageId;approved=true;return;
+        page=result.pageId;approved=true;reason='missing_reservation';return;
       }
       if(tool==='get_metadata'&&!id){
         check(!page && !a.nodeId && typeof out==='string' && out.length<=limit);
         const pages=[...out.matchAll(/<(?:canvas|page)\s+id="(\d+:\d+)"/gi)];
-        check(pages.length===1);page=pages[0][1];return;
+        check(pages.length===1);page=pages[0][1];reason='missing_reservation';return;
       }
       check(tool==='upload_assets'&&a.count===1&&
         Object.keys(a).every(k=>['fileKey','count','nodeIds','scaleMode','currentPageId'].includes(k)) &&
@@ -146,6 +161,7 @@ export function ticketReader(cfg,args,servers){
   }
   return {step,finish(valid,answer){
     if(!valid)return {reason:'invalid_trace'};
+    if(bad && reason==='unexpected_tool' && toolChecks.has(toolCheck))return {reason,toolCheck};
     if(bad||!ticket)return {reason};
     try{
       const r=typeof answer==='string'?JSON.parse(answer.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi,'')):answer;
@@ -232,7 +248,11 @@ export async function placeImage({root,args,cfg,digest,signal,stillCurrent,reser
   try{
     if(signal.aborted||!stillCurrent())return before('registration_changed');
     const result=await reserve(uploadPrompt(cfg,args));
-    if(!validUrl(result?.ticket))return before(pickReason(result?.reason));
+    if(!validUrl(result?.ticket)){
+      const failure=before(pickReason(result?.reason));
+      if(failure.reason==='unexpected_tool' && toolChecks.has(result?.toolCheck))failure.toolCheck=result.toolCheck;
+      return failure;
+    }
     const asset=loadAsset(root,args.asset);
     if(signal.aborted || !stillCurrent() || digest!==asset.meta.sha256 ||
       digest!==createHash('sha256').update(asset.data).digest('hex'))return before('registration_changed');

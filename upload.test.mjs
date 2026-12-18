@@ -216,3 +216,38 @@ test('0.4.6 loopback bridge with simulated CLI and HTTPS receives private reserv
   assert.deepEqual(calls,['place','review']);assert.equal(net.calls.length,1);
   assert.doesNotMatch(JSON.stringify({r,logs}),/Private%2FCode|submitUrl|opaque-id/);
 });
+
+test('discovery is not a reservation and read_file never authorizes upload',()=>{
+  const discovery={step_type:'tool',step_index:0,tool_name:'list_mcp_tools',state:'DONE',tool_info:{name:'list_mcp_tools'}};
+  assert.deepEqual(collect(events([discovery])),{reason:'missing_reservation'});
+  assert.deepEqual(collect(events([guarded()[0]]),fill),{reason:'missing_reservation'});
+  assert.equal(collect(events([discovery,...guarded()]),fill).ticket,ticket);
+  const read={...discovery,tool_name:'read_file',tool_info:{name:'read_file',parameters:{Path:'private-path'}}};
+  assert.deepEqual(collect(events([read,...guarded()]),fill),{reason:'unexpected_tool',toolCheck:'file_read'});
+});
+
+test('upload failures reveal only a fixed tool check and never submit bytes',async t=>{
+  const a=make(t),net=network();
+  for(const [code,mutate] of [
+    ['event_shape',s=>s.tool_info.name='mismatch'],
+    ['tool_failed',s=>s.state='ERROR'],
+    ['parameters',s=>s.tool_info.parameters='bad JSON'],
+    ['arguments',s=>s.tool_info.parameters.Arguments='bad JSON'],
+    ['server',s=>s.tool_info.parameters.ServerName='private-server'],
+    ['not_allowed',s=>s.tool_info.name=s.tool_name='other_private_tool'],
+    ['file_read',s=>s.tool_info.name=s.tool_name='read_file']
+  ]){
+    const step=info();mutate(step);
+    const reservation=collect(events([step,info({},undefined,undefined,8)]));
+    assert.deepEqual(reservation,{reason:'unexpected_tool',toolCheck:code});
+    const r=await placeImage({...a,reserve:async()=>reservation,send:net.send});
+    assert.equal(r.uploadPhase,'before_post');
+    assert.equal(r.reason,'unexpected_tool');
+    assert.equal(r.outcomeUnknown,false);
+    assert.equal(r.toolCheck,code);
+    assert.doesNotMatch(JSON.stringify(r),/private|submitUrl|sig=|bad JSON/);
+  }
+  const untrusted=await placeImage({...a,reserve:async()=>({reason:'unexpected_tool',toolCheck:ticket}),send:net.send});
+  assert.equal(Object.hasOwn(untrusted,'toolCheck'),false);
+  assert.equal(net.calls.length,0);
+});
