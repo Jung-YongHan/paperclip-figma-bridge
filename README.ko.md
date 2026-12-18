@@ -8,6 +8,12 @@ Paperclip의 격리된 실행 환경에서 평소 쓰던 CLI의 Figma 연결을 
 
 **v0.4.6**는 기본적으로 읽기 전용입니다. 독립적인 작업을 기본 2개까지 동시에 실행하고, 같은 파일에서 서로 충돌할 수 있는 요청은 순서대로 처리합니다.
 
+## 전체 아키텍처
+
+[전체 구성도와 도구별 입출력](ARCHITECTURE.ko.md) · [오프라인 버전 비교](docs/bridge-architecture.html) · [배포 점검표](AGENTS.md)
+
+[![현재 요청과 응답, 이미지 처리 경로](docs/architecture.ko.svg)](ARCHITECTURE.ko.md)
+
 ## 시작하기
 
 아래 안내는 macOS, Node.js 22.14 이상, 같은 컴퓨터에 설치한 Paperclip을 기준으로 합니다. 브리지는 Node.js 내장 모듈을 사용하므로 추가 패키지를 설치할 필요가 없습니다.

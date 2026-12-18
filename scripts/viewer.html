@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Paperclip Figma Bridge · Architecture</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eff4f5;color:#153445;font:16px/1.65 system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans CJK KR",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+main{width:min(1540px,97%);margin:0 auto 56px}
+header,.bar,.pair,.choice{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+header{justify-content:space-between;padding:21px 0 15px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(21px,2.5vw,31px);letter-spacing:-.04em;line-height:1.25}
+h2{font-size:20px;line-height:1.4}h3{font-size:14px;color:#007567;margin:0 0 5px}
+.brand{letter-spacing:.1em;font-weight:730;color:#006e61;font-size:12px;margin-bottom:6px}
+button,select{font:inherit;font-size:14px;padding:8px 13px;border-radius:7px;background:white;border:1px solid #b9c9ce;color:#163847;cursor:pointer;font-weight:600}
+button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #435ed3;outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+button[aria-pressed=true]{background:#0f4750;color:white;border-color:#0f4750}
+.panel{background:white;border-radius:14px;border:1px solid #d1dfe2;margin-bottom:16px;overflow:hidden}
+.bar{padding:12px 16px;background:#f9fbfb;border-bottom:1px solid #e0eaed;justify-content:space-between}
+label{font-size:14px;font-weight:650}
+#map{overflow:auto;background:white;scrollbar-gutter:stable}
+#map svg{display:block;width:100%;height:auto;min-width:960px}
+#map.zoom svg{width:1800px}
+.caption{padding:10px 22px;background:#f8fbfc;color:#486072;font-size:14px;border-top:1px solid #e0eaed}
+.copy{padding:22px 24px}
+#changes{display:grid;grid-template-columns:repeat(2,1fr);gap:22px 35px;margin-top:18px}
+#changes p{font-size:15px}
+#note{font-size:14px;color:#526879;margin-top:12px}
+summary{cursor:pointer;font-weight:700;font-size:18px}
+.tables{overflow:auto;margin-top:16px}
+table{border-collapse:collapse;width:100%;min-width:780px;font-size:14px;text-align:left}
+th,td{border-bottom:1px solid #deeaed;padding:10px;vertical-align:top}
+thead{background:#eff6f6}
+td:first-child{font-weight:650;font-family:monospace;color:#006d62}
+td:nth-child(2),td:nth-child(3){width:21%}td:last-child{width:46%}
+@media(max-width:760px){#changes{grid-template-columns:1fr}.bar,.copy,header{padding:13px}.panel{border-radius:10px}#map svg{min-width:1160px}button,select{padding:7px 10px}}
+@media print{@page{size:landscape;margin:9mm}main{width:100%}body{background:white}header,.bar,.caption{display:none}#map svg,#map.zoom svg{max-height:95vh;width:100%;min-width:0}#map{overflow:visible}.panel{break-inside:avoid;border:0}.copy{break-before:page}details{display:none}}
+</style>
+</head>
+<body>
+<main>
+<header><div><p class="brand">PAPERCLIP FIGMA BRIDGE</p><h1 id="title"></h1></div>
+<div class="choice"><button id="ko" lang="ko">한국어</button><button id="en" lang="en">English</button></div></header>
+<section class="panel">
+<div class="bar">
+<div class="pair"><label id="vl" for="version"></label><select id="version"></select></div>
+<div class="choice"><button id="before"></button><button id="after"></button></div>
+<div class="choice"><button id="zoom"></button><button id="print"></button></div>
+</div>
+<div id="map" tabindex="0" aria-live="polite"></div>
+<p class="caption" id="caption"></p>
+</section>
+<section class="panel copy"><h2 id="changeTitle"></h2><p id="note"></p><div id="changes"></div></section>
+<details class="panel copy"><summary id="ioTitle"></summary><div class="tables">
+<table><thead><tr id="head"></tr></thead><tbody id="rows"></tbody></table></div></details>
+<!-- LOCAL NOTES -->
+</main>
+<script>
+'use strict';
+/* RENDERER */
+const data=/* DATA */;
+const el=id=>document.getElementById(id);
+let lang=navigator.language.toLowerCase().startsWith('ko')?'ko':'en', index=0, prior=false, large=false;
+const t=(en,ko)=>lang==='ko'?ko:en;
+function put(id,value){el(id).textContent=value}
+function add(parent,tag,s){
+  const child=document.createElement(tag);
+  child.textContent=s;parent.appendChild(child);return child;
+}
+function update(){
+  document.documentElement.lang=lang;
+  const local=data[lang], current=local.releases[index], previous=local.releases[index+1];
+  if(!previous) prior=false;
+  const item=prior?previous:current;
+  const latest=local.releases[0].id;
+  put('title',t('Architecture and data flow','전체 아키텍처와 데이터 흐름'));
+  put('vl',t('Version','버전'));
+  put('before',previous?t('Before','변경 전')+'  '+previous.id:t('First design','최초 설계'));
+  put('after',t('After','적용 후')+'  '+current.id);
+  put('print',t('Print diagram','인쇄'));
+  put('zoom',large?t('Fit to window','화면에 맞추기'):t('Enlarge','확대'));
+  el('before').disabled=!previous;
+  for(const [id,on] of Object.entries({ko:lang==='ko',en:lang==='en',before:prior,after:!prior,zoom:large})) el(id).setAttribute('aria-pressed',String(on));
+  el('map').classList.toggle('zoom',large);
+  el('map').innerHTML=diagram(item.id,lang,!prior);
+  put('caption', prior?t('Showing the previous design. Choose After to see the changes in ','이전 구조입니다. 적용 후를 누르면 다음 버전에서 바뀐 경로가 강조됩니다.  ')+current.id:
+    t('Read the top row from left to right and follow the results back. Green marks additions. Blue marks changes. Amber marks constraints. Scroll sideways on small screens.',
+    '맨 위 행은 요청 순서이고 그 아래 행은 결과가 돌아오는 경로입니다. 초록색은 추가, 파란색은 수정, 주황색은 제약입니다. 작은 화면에서는 그림을 좌우로 이동할 수 있습니다.'));
+  put('changeTitle',(previous?previous.id+' → ':'')+current.id+'  ·  '+current.title);
+  put('note',index>=local.releases.findIndex(r=>r.id==='0.4.1')?
+     t('Early design history. The version number describes a design stage and may have no public tag.','초기 설계 기록입니다. 이 시점의 버전 번호에 해당하는 공개 태그가 없을 수 있습니다.'):
+     t('These notes describe the selected change. The diagram above can show either side.','아래 설명은 선택한 버전의 변경 내용입니다. 위에서 변경 전후의 전체 구조를 전환할 수 있습니다.'));
+  el('changes').replaceChildren();
+  current.description.forEach((s,i)=>{const card=add(el('changes'),'div','');add(card,'h3',local.labels[i]);add(card,'p',s)});
+  put('ioTitle',latest+t('  ·  Inputs and outputs for all '+local.tools.length+' tools','  ·  도구 '+local.tools.length+'개의 입력과 출력'));
+  el('head').replaceChildren();el('rows').replaceChildren();
+  for(const s of t(['Tool','Required','Optional','Output'],['도구','필수 인수','선택 인수','반환 내용'])) add(el('head'),'th',s);
+  for(const row of local.tools){const tr=add(el('rows'),'tr','');for(const field of row) add(tr,'td',field)}
+}
+data.en.releases.forEach(r=>add(el('version'),'option',r.id));
+el('version').onchange=e=>{index=e.target.selectedIndex;prior=false;update()};
+el('before').onclick=()=>{prior=true;update()};
+el('after').onclick=()=>{prior=false;update()};
+el('zoom').onclick=()=>{large=!large;update()};
+el('print').onclick=()=>window.print();
+for(const l of ['ko','en']) el(l).onclick=()=>{lang=l;update()};
+update();
+</script>
+</body>
+</html>

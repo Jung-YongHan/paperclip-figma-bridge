@@ -8,6 +8,12 @@ This independent, local MCP server is useful when Paperclip's isolated runtime c
 
 **Version 0.4.6** starts in read-only mode. It runs two independent jobs by default and queues conflicting requests to the same file.
 
+## System architecture
+
+[Full diagram and tool inputs and outputs](ARCHITECTURE.md) · [Compare versions offline](docs/bridge-architecture.html) · [Release checklist](AGENTS.md)
+
+[![Current request, response and image paths](docs/architecture.en.svg)](ARCHITECTURE.md)
+
 ## Quick start
 
 These commands assume macOS, Node.js 22.14 or newer, and a local Paperclip installation. The bridge uses Node's built-in modules. No package installation is required.

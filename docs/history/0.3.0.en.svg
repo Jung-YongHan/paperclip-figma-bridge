@@ -1,0 +1,162 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1458 922" width="1458" height="922" role="img" aria-labelledby="title desc" font-family="Inter, Apple SD Gothic Neo, Noto Sans CJK KR, Arial, sans-serif"><title id="title">System architecture   /   v0.3.0</title><desc id="desc">Requests go from Paperclip through the local bridge and the authenticated CLI to Figma. Follow the return arrows for data and results.</desc><defs>
+<marker id="tip0" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5L0 10Z" fill="#557487"/></marker>
+<marker id="tip1" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5L0 10Z" fill="#007668"/></marker>
+<marker id="tip2" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5L0 10Z" fill="#3b55bd"/></marker>
+<marker id="tip3" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5L0 10Z" fill="#a34a2c"/></marker>
+</defs>
+<rect x="0" y="0" width="1458" height="922" rx="0" fill="#ffffff" stroke="none" />
+<text x="22" y="31" fill="#152f41" font-size="21" font-weight="700" text-anchor="start">System architecture   /   v0.3.0</text>
+<text x="22" y="56" fill="#415c70" font-size="14" font-weight="400" text-anchor="start">Request →   ·   Result ←   ·   Full configuration with draft tools enabled</text>
+<rect x="905" y="24" width="12" height="12" rx="3" fill="#557487" stroke="none" />
+<text x="923" y="36" fill="#415c70" font-size="14" font-weight="500" text-anchor="start">Unchanged</text>
+<rect x="1041" y="24" width="12" height="12" rx="3" fill="#007668" stroke="none" />
+<text x="1059" y="36" fill="#415c70" font-size="14" font-weight="500" text-anchor="start">Added</text>
+<rect x="1177" y="24" width="12" height="12" rx="3" fill="#3b55bd" stroke="none" />
+<text x="1195" y="36" fill="#415c70" font-size="14" font-weight="500" text-anchor="start">Changed</text>
+<rect x="1313" y="24" width="12" height="12" rx="3" fill="#a34a2c" stroke="none" />
+<text x="1331" y="36" fill="#415c70" font-size="14" font-weight="500" text-anchor="start">Constraint</text>
+<rect x="12" y="77" width="278" height="466" rx="10" fill="#f2f5f7" stroke="none" />
+<text x="151" y="105" fill="#152f41" font-size="19" font-weight="700" text-anchor="middle">Paperclip</text>
+<text x="151" y="127" fill="#415c70" font-size="14" font-weight="400" text-anchor="middle">UX and UI agents</text>
+<rect x="301" y="77" width="567" height="466" rx="10" fill="#e8f0f4" stroke="none" />
+<text x="584.5" y="105" fill="#152f41" font-size="19" font-weight="700" text-anchor="middle">Bridge</text>
+<text x="584.5" y="127" fill="#415c70" font-size="14" font-weight="400" text-anchor="middle">Local MCP server  ·  file access and scheduling</text>
+<rect x="879" y="77" width="278" height="466" rx="10" fill="#f2f5f7" stroke="none" />
+<text x="1018" y="105" fill="#152f41" font-size="19" font-weight="700" text-anchor="middle">Antigravity</text>
+<text x="1018" y="127" fill="#415c70" font-size="14" font-weight="400" text-anchor="middle">Authenticated CLI</text>
+<rect x="1168" y="77" width="278" height="466" rx="10" fill="#f2f5f7" stroke="none" />
+<text x="1307" y="105" fill="#152f41" font-size="19" font-weight="700" text-anchor="middle">Figma</text>
+<text x="1307" y="127" fill="#415c70" font-size="14" font-weight="400" text-anchor="middle">MCP and design file</text>
+<rect x="26" y="144" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
+<text x="41" y="170" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">01   Tool request</text>
+<text x="41" y="194" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">tools/call  ·  17 tools</text>
+<text x="41" y="214" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">File alias, node ID, brief</text>
+<text x="41" y="234" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Asset alias for placement</text>
+<rect x="315" y="144" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
+<text x="330" y="170" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">Input checks</text>
+<text x="330" y="194" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">127.0.0.1  ·  /mcp</text>
+<text x="330" y="214" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Bridge token and schema</text>
+<text x="330" y="234" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">draftMode + writable</text>
+<rect x="604" y="144" width="250" height="106" rx="9" fill="#e1f6f0" stroke="#007668" />
+<rect x="606" y="154" width="4" height="86" rx="2" fill="#007668" stroke="none" />
+<text x="619" y="170" fill="#007668" font-size="17" font-weight="700" text-anchor="start">Job queue</text>
+<text x="619" y="194" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Defaults  2 active / 16 waiting</text>
+<text x="619" y="214" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Exclusive writes per file</text>
+<text x="619" y="234" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">CLI concurrency 1–4</text>
+<rect x="893" y="144" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
+<text x="908" y="170" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">Scoped command</text>
+<text x="908" y="194" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">agy --sandbox</text>
+<text x="908" y="214" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Registered file + arguments</text>
+<text x="908" y="234" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Existing Figma sign-in</text>
+<rect x="1182" y="144" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
+<text x="1197" y="170" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">Read or edit</text>
+<text x="1197" y="194" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">get_metadata · whoami</text>
+<text x="1197" y="214" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">get_screenshot · use_figma</text>
+<text x="1197" y="234" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">get_design_context</text>
+<path d="M276 197H315" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<path d="M565 197H604" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
+<path d="M854 197H893" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<path d="M1143 197H1182" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<path d="M1307 250V285" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<rect x="1182" y="285" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
+<text x="1197" y="311" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">Tool result</text>
+<text x="1197" y="335" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Layers, properties, PNG</text>
+<text x="1197" y="355" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Node IDs and file links</text>
+<text x="1197" y="375" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Permission or size errors</text>
+<rect x="893" y="285" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
+<text x="908" y="311" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">Execution output</text>
+<text x="908" y="335" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">JSON</text>
+<text x="908" y="355" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Inline report</text>
+<text x="908" y="375" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Scoped working directory</text>
+<rect x="604" y="285" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
+<text x="619" y="311" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">Evidence checks</text>
+<text x="619" y="335" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Check returned IDs</text>
+<text x="619" y="355" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Read inline evidence</text>
+<text x="619" y="375" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Assess available data</text>
+<rect x="315" y="285" width="250" height="106" rx="9" fill="#ebf0ff" stroke="#3b55bd" />
+<rect x="317" y="295" width="4" height="86" rx="2" fill="#3b55bd" stroke="none" />
+<text x="330" y="311" fill="#3b55bd" font-size="17" font-weight="700" text-anchor="start">Job state</text>
+<text x="330" y="335" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">queued → running</text>
+<text x="330" y="355" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">reported_completed</text>
+<text x="330" y="375" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Failure or uncertain write</text>
+<rect x="26" y="285" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
+<text x="41" y="311" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">02   Poll and review</text>
+<text x="41" y="335" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">stat(jobId)  ·  ≥ 5s</text>
+<text x="41" y="355" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Status, IDs, observations</text>
+<text x="41" y="375" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Hold uncertain writes</text>
+<path d="M1182 338H1143" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<path d="M893 338H854" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<path d="M604 338H565" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<path d="M276 315H315" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<path d="M315 357H276" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<path d="M640 250V267H512V285" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<text x="547" y="262" fill="#415c70" font-size="13" font-weight="500" text-anchor="start">jobId</text>
+<rect x="26" y="426" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
+<text x="41" y="452" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">Local requests</text>
+<text x="41" y="476" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">ping · files · assets</text>
+<text x="41" y="496" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">stat  ·  jobId</text>
+<text x="41" y="516" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Client reads the result</text>
+<rect x="315" y="426" width="250" height="106" rx="9" fill="#ebf0ff" stroke="#3b55bd" />
+<rect x="317" y="436" width="4" height="86" rx="2" fill="#3b55bd" stroke="none" />
+<text x="330" y="452" fill="#3b55bd" font-size="17" font-weight="700" text-anchor="start">Local stores</text>
+<text x="330" y="476" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">File and asset registries</text>
+<text x="330" y="496" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Job history in memory</text>
+<text x="330" y="516" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Current job state</text>
+<path d="M276 466H315" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<path d="M315 496H276" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<rect x="604" y="426" width="250" height="106" rx="9" fill="#fff1e9" stroke="#a34a2c" />
+<rect x="606" y="436" width="4" height="86" rx="2" fill="#a34a2c" stroke="none" />
+<text x="619" y="452" fill="#a34a2c" font-size="17" font-weight="700" text-anchor="start">Inline data</text>
+<text x="619" y="476" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Use tool evidence</text>
+<text x="619" y="496" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">No section recovery</text>
+<text x="619" y="516" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Large images may be lost</text>
+<rect x="893" y="426" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
+<text x="908" y="452" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">CLI observations</text>
+<text x="908" y="476" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Available tool output</text>
+<text x="908" y="496" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">No scoped file recovery</text>
+<text x="908" y="516" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Report observed scope</text>
+<path d="M1018 426V391" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<rect x="1182" y="426" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
+<text x="1197" y="452" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">Design state</text>
+<text x="1197" y="476" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Editable frames and fills</text>
+<text x="1197" y="496" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Variables and components</text>
+<text x="1197" y="516" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Links and interactions</text>
+<path d="M1262 391V426" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<path d="M1352 426V391" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<text x="22" y="581" fill="#152f41" font-size="19" font-weight="700" text-anchor="start">03   Image placement</text>
+<text x="1435" y="581" fill="#415c70" font-size="15" font-weight="600" text-anchor="end">The CLI is responsible for the upload</text>
+<rect x="26" y="600" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
+<text x="41" y="626" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">place</text>
+<text x="41" y="650" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">File + registered asset</text>
+<text x="41" y="670" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Optional target node</text>
+<text x="41" y="690" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">nodeId + replaceFill</text>
+<rect x="315" y="600" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
+<text x="330" y="626" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">Registered image</text>
+<text x="330" y="650" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Local copy and digest</text>
+<text x="330" y="670" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">No path from the agent</text>
+<text x="330" y="690" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Check file access</text>
+<rect x="604" y="600" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
+<text x="619" y="626" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">Staged file</text>
+<text x="619" y="650" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Copy to job directory</text>
+<text x="619" y="670" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Pass the local path</text>
+<text x="619" y="690" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Delegate the upload</text>
+<rect x="893" y="600" width="250" height="106" rx="9" fill="#fff1e9" stroke="#a34a2c" />
+<rect x="895" y="610" width="4" height="86" rx="2" fill="#a34a2c" stroke="none" />
+<text x="908" y="626" fill="#a34a2c" font-size="17" font-weight="700" text-anchor="start">Attempt upload</text>
+<text x="908" y="650" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">upload_assets</text>
+<text x="908" y="670" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Use the staged copy</text>
+<text x="908" y="690" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">No bridge POST step</text>
+<rect x="1182" y="600" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
+<text x="1197" y="626" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">Figma MCP</text>
+<text x="1197" y="650" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">upload_assets</text>
+<text x="1197" y="670" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Reservation for this target</text>
+<text x="1197" y="690" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Single-use URL</text>
+<path d="M276 636H315" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<path d="M565 636H604" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<path d="M854 636H893" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<path d="M1143 636H1182" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<path d="M1182 672H1143" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
+<text x="729" y="747" fill="#a34a2c" font-size="16" font-weight="650" text-anchor="middle">The bridge did not submit the bytes. A reservation alone could leave the result uncertain.</text>
+<text x="729" y="807" fill="#415c70" font-size="16" font-weight="400" text-anchor="middle">Image transfer and screenshot inspection are separate operations.</text>
+<text x="729" y="894" fill="#415c70" font-size="14" font-weight="400" text-anchor="middle">Arrows show the direction of data flow. Each snapshot includes the capabilities available at that point.</text>
+</svg>

@@ -12,7 +12,10 @@
     "setup": "node setup.mjs",
     "start": "node server.mjs",
     "drafts": "node server.mjs --drafts",
-    "test": "node --test test.mjs \"*.test.mjs\" \"qa/*.test.mjs\""
+    "test": "node --test test.mjs \"*.test.mjs\" \"qa/*.test.mjs\"",
+    "architecture": "node scripts/architecture.mjs --write",
+    "architecture:check": "node scripts/architecture.mjs --check",
+    "prepack": "npm run architecture:check"
   },
   "repository": {
     "type": "git",
