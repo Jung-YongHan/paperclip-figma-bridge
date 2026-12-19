@@ -123,5 +123,29 @@ export function dataflow({id,ownerId,name,lang}) {
     flow('jobs','serve','Result and node ID','결과와 노드 ID');
     flow('serve','agent','Status / toolCheck','상태 / toolCheck');
   }
+  {
+    const {node,flow}=sheet('files',t('03 · File registration and recovery','03 · 파일 등록과 복구'));
+    node('agent','ExternalEntity','',0,0,'Designer','디자이너');
+    node('gate','Process','3.1',1,0,'Validate alias and policy','별칭·정책 확인');
+    node('auth','Process','3.2',2,0,'Check plan and seat','플랜과 좌석 확인');
+    node('remote','ExternalEntity','',3,0,'Official Figma MCP','공식 Figma MCP');
+    node('list','DataStore','D6',0,1,'Files + backup','등록 목록·백업');
+    node('save','Process','3.5',1,1,'Verify and register','검증 후 등록');
+    node('journal','DataStore','D7',2,1,'SQLite requests','SQLite 요청 기록');
+    node('send','Process','3.3',3,1,'Create at most once','최대 한 번 생성');
+    flow('agent','gate','alias, requestId / URL','별칭, requestId / URL');
+    flow('gate','auth','Approved destination','허용 대상');
+    flow('auth','remote','whoami','whoami',-16);
+    flow('remote','auth','planKey + seat','플랜 키와 좌석',16);
+    flow('auth','journal','Approved request','허용 요청');
+    flow('journal','send','New request only','신규 요청만',-16);
+    flow('send','remote','create_new_file','create_new_file',-18);
+    flow('remote','send','file_key + file_url','file_key + file_url',18);
+    flow('send','journal','Receipt or unknown','결과 또는 미확정',16);
+    flow('journal','save','Known key · no replay','확인된 키만 복구');
+    flow('gate','save','Approved existing file','사전 승인 파일');
+    flow('save','list','Atomic replacement','원자적 교체');
+    flow('list','agent','files + stat','files + stat');
+  }
   return model;
 }

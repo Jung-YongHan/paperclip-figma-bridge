@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'bridge-setup-'));
   t.after(() => rmSync(root, { force: true, recursive: true }));
-  for (const file of ['setup.mjs', 'files.mjs', 'queue.mjs'])
+  for (const file of ['setup.mjs', 'files.mjs', 'storage.mjs', 'queue.mjs'])
     copyFileSync(new URL('./' + file, import.meta.url), join(root, file));
   const path = join(root, 'local.config.json');
   const run = (env = {}, args = [], input = 'https://figma.com/design/Sample123/Name?node-id=1-2&t=sensitive') =>
@@ -52,4 +52,10 @@ test('explicit setup overrides work and invalid choices leave no config behind',
   assert.equal(run({ BRIDGE_PORT: '8989', AGY_MODEL: 'model-abc' }).status, 0);
   assert.equal(read().model, 'model-abc');
   assert.equal(read().port, 8989);
+});
+
+test('empty setup needs no manually created file',t=>{
+  const {run,read}=fixture(t);
+  assert.equal(run({},['--empty'],'').status,0);
+  assert.equal(read().fileUrl,null);
 });

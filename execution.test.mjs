@@ -15,7 +15,7 @@ const response=(overrides,op='draft',args={})=>parseReport(wrap({...good,...over
 const fn=Object.getPrototypeOf(async function(){}).constructor;
 
 test('every tool has a strict input object and local alias guard',()=>{
-  assert.equal(toolList(true).length,18);
+  assert.equal(toolList(true).length,21);
   for(const t of toolList(true)){
     assert.equal(t.inputSchema.additionalProperties,false);
     assert.throws(()=>validate(t.name,{script:'x'},true));

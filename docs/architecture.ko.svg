@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1458 1052" width="1458" height="1052" role="img" aria-labelledby="title desc" font-family="Inter, Apple SD Gothic Neo, Noto Sans CJK KR, Arial, sans-serif"><title id="title">전체 아키텍처   /   v0.4.7</title><desc id="desc">Paperclip에서 로컬 브리지와 인증된 CLI를 거쳐 Figma로 요청합니다. 반대 방향의 화살표는 데이터와 작업 결과의 반환 경로입니다.</desc><defs>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1458 1280" width="1458" height="1280" role="img" aria-labelledby="title desc" font-family="Inter, Apple SD Gothic Neo, Noto Sans CJK KR, Arial, sans-serif"><title id="title">전체 아키텍처   /   v0.5.0</title><desc id="desc">Paperclip에서 로컬 브리지와 인증된 CLI를 거쳐 Figma로 요청합니다. 반대 방향의 화살표는 데이터와 작업 결과의 반환 경로입니다.</desc><defs>
 <marker id="tip0" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5L0 10Z" fill="#557487"/></marker>
 <marker id="tip1" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5L0 10Z" fill="#007668"/></marker>
 <marker id="tip2" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5L0 10Z" fill="#3b55bd"/></marker>
 <marker id="tip3" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5L0 10Z" fill="#a34a2c"/></marker>
 </defs>
-<rect x="0" y="0" width="1458" height="1052" rx="0" fill="#ffffff" stroke="none" />
-<text x="22" y="31" fill="#152f41" font-size="21" font-weight="700" text-anchor="start">전체 아키텍처   /   v0.4.7</text>
+<rect x="0" y="0" width="1458" height="1280" rx="0" fill="#ffffff" stroke="none" />
+<text x="22" y="31" fill="#152f41" font-size="21" font-weight="700" text-anchor="start">전체 아키텍처   /   v0.5.0</text>
 <text x="22" y="56" fill="#415c70" font-size="14" font-weight="400" text-anchor="start">요청 →   ·   결과 ←   ·   초안 편집 도구를 활성화한 전체 구성</text>
 <rect x="905" y="24" width="12" height="12" rx="3" fill="#557487" stroke="none" />
 <text x="923" y="36" fill="#415c70" font-size="14" font-weight="500" text-anchor="start">유지</text>
@@ -29,7 +29,7 @@
 <text x="1307" y="127" fill="#415c70" font-size="14" font-weight="400" text-anchor="middle">MCP와 디자인 파일</text>
 <rect x="26" y="144" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
 <text x="41" y="170" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">01   도구 요청</text>
-<text x="41" y="194" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">tools/call  ·  18개 도구</text>
+<text x="41" y="194" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">tools/call  ·  21개 도구</text>
 <text x="41" y="214" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">파일 별칭, 노드 ID, 요구사항</text>
 <text x="41" y="234" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">이미지 배치 시 에셋 별칭</text>
 <rect x="315" y="144" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
@@ -97,7 +97,7 @@
 <rect x="315" y="426" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
 <text x="330" y="452" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">로컬 저장소</text>
 <text x="330" y="476" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">파일과 에셋 등록 정보</text>
-<text x="330" y="496" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">메모리 내 작업 이력</text>
+<text x="330" y="496" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">SQLite 생성 기록</text>
 <text x="330" y="516" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">실행 목록과 대기 순번</text>
 <path d="M276 466H315" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
 <path d="M315 496H276" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
@@ -123,7 +123,7 @@
 <path d="M1262 391V426" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
 <path d="M1352 426V391" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
 <text x="22" y="581" fill="#152f41" font-size="19" font-weight="700" text-anchor="start">03   이미지 배치</text>
-<text x="1435" y="581" fill="#007668" font-size="15" font-weight="600" text-anchor="end">이미지 본문 전송만 Bridge에서 Figma로 직접 연결</text>
+<text x="1435" y="581" fill="#007668" font-size="15" font-weight="600" text-anchor="end">브리지가 검증한 이미지를 직접 전송</text>
 <rect x="26" y="600" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
 <text x="41" y="626" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">place</text>
 <text x="41" y="650" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">파일과 등록 이미지</text>
@@ -134,15 +134,13 @@
 <text x="330" y="650" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">로컬 등록 사본과 해시</text>
 <text x="330" y="670" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">에이전트 경로 입력 금지</text>
 <text x="330" y="690" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">파일 쓰기 권한 확인</text>
-<rect x="604" y="600" width="250" height="106" rx="9" fill="#ebf0ff" stroke="#3b55bd" />
-<rect x="606" y="610" width="4" height="86" rx="2" fill="#3b55bd" stroke="none" />
-<text x="619" y="626" fill="#3b55bd" font-size="17" font-weight="700" text-anchor="start">대상과 무결성 검증</text>
+<rect x="604" y="600" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
+<text x="619" y="626" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">대상과 무결성 검증</text>
 <text x="619" y="650" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">도구와 대상 대조</text>
 <text x="619" y="670" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">전송 주소와 해시 검증</text>
 <text x="619" y="690" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">파일 읽기 차단</text>
-<rect x="893" y="600" width="250" height="106" rx="9" fill="#ebf0ff" stroke="#3b55bd" />
-<rect x="895" y="610" width="4" height="86" rx="2" fill="#3b55bd" stroke="none" />
-<text x="908" y="626" fill="#3b55bd" font-size="17" font-weight="700" text-anchor="start">업로드 주소 요청</text>
+<rect x="893" y="600" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
+<text x="908" y="626" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">업로드 주소 요청</text>
 <text x="908" y="650" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">선택적 스키마 사전 로딩</text>
 <text x="908" y="670" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">use_figma + description</text>
 <text x="908" y="690" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">upload_assets × 1</text>
@@ -161,15 +159,13 @@
 <path d="M1344 706V805H690V706" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
 <text x="1018" y="746" fill="#007668" font-size="16" font-weight="700" text-anchor="middle">HTTPS POST  ·  등록 이미지 본문 한 번 전송</text>
 <text x="1018" y="794" fill="#007668" font-size="15" font-weight="650" text-anchor="middle">응답 또는 독립 조회로 노드와 해시 대조</text>
-<rect x="26" y="737" width="250" height="106" rx="9" fill="#ebf0ff" stroke="#3b55bd" />
-<rect x="28" y="747" width="4" height="86" rx="2" fill="#3b55bd" stroke="none" />
-<text x="41" y="763" fill="#3b55bd" font-size="17" font-weight="700" text-anchor="start">배치 결과</text>
+<rect x="26" y="737" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
+<text x="41" y="763" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">배치 결과</text>
 <text x="41" y="787" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">before_post · toolCheck</text>
 <text x="41" y="807" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">post_unconfirmed · receiptCheck</text>
 <text x="41" y="827" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">placed + visualCheck</text>
-<rect x="315" y="737" width="250" height="106" rx="9" fill="#ebf0ff" stroke="#3b55bd" />
-<rect x="317" y="747" width="4" height="86" rx="2" fill="#3b55bd" stroke="none" />
-<text x="330" y="763" fill="#3b55bd" font-size="17" font-weight="700" text-anchor="start">후속 확인</text>
+<rect x="315" y="737" width="250" height="106" rx="9" fill="#ffffff" stroke="#cad8df" />
+<text x="330" y="763" fill="#152f41" font-size="17" font-weight="700" text-anchor="start">후속 확인</text>
 <text x="330" y="787" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">placementProof</text>
 <text x="330" y="807" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">배치 시 CLI로 별도 검수</text>
 <text x="330" y="827" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">결과 불명 시 재전송 금지</text>
@@ -191,5 +187,46 @@
 <text x="1307" y="922" fill="#557487" font-size="16" font-weight="650" text-anchor="middle">로컬 JSON 보고서</text>
 <path d="M1143 916H1182" fill="none" stroke="#557487" stroke-width="2" marker-end="url(#tip0)"/>
 <text x="729" y="978" fill="#415c70" font-size="16" font-weight="400" text-anchor="middle">모의 시험으로 전송 로직을 확인했습니다. 실제 배치와 이미지 열람은 별도 검증이 필요합니다.</text>
-<text x="729" y="1024" fill="#415c70" font-size="14" font-weight="400" text-anchor="middle">각 버전에서 사용할 수 있었던 기능을 표시했습니다. 화살표는 데이터가 이동하는 방향입니다.</text>
+<text x="729" y="1029" fill="#152f41" font-size="17" font-weight="700" text-anchor="middle">05   파일 관리    /    기존 Antigravity OAuth 인증으로 공식 MCP 직접 호출</text>
+<rect x="26" y="1054" width="250" height="106" rx="9" fill="#e1f6f0" stroke="#007668" />
+<rect x="28" y="1064" width="4" height="86" rx="2" fill="#007668" stroke="none" />
+<text x="41" y="1080" fill="#007668" font-size="17" font-weight="700" text-anchor="start">디자이너</text>
+<text x="41" y="1104" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">create_file · requestId</text>
+<text x="41" y="1124" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">register_file / reg_file · URL</text>
+<text x="41" y="1144" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">files · 브리지 등록 목록</text>
+<rect x="315" y="1054" width="250" height="106" rx="9" fill="#e1f6f0" stroke="#007668" />
+<rect x="317" y="1064" width="4" height="86" rx="2" fill="#007668" stroke="none" />
+<text x="330" y="1080" fill="#007668" font-size="17" font-weight="700" text-anchor="start">정책과 대기열</text>
+<text x="330" y="1104" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">alias · editor · limit</text>
+<text x="330" y="1124" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">승인 키 또는 생성 이력</text>
+<text x="330" y="1144" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">플랜과 기본 프로젝트</text>
+<rect x="604" y="1054" width="250" height="106" rx="9" fill="#e1f6f0" stroke="#007668" />
+<rect x="606" y="1064" width="4" height="86" rx="2" fill="#007668" stroke="none" />
+<text x="619" y="1080" fill="#007668" font-size="17" font-weight="700" text-anchor="start">요청 기록</text>
+<text x="619" y="1104" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">SQLite · requestId</text>
+<text x="619" y="1124" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">발송 전 예약</text>
+<text x="619" y="1144" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">등록 전 키 저장</text>
+<rect x="893" y="1054" width="250" height="106" rx="9" fill="#e1f6f0" stroke="#007668" />
+<rect x="895" y="1064" width="4" height="86" rx="2" fill="#007668" stroke="none" />
+<text x="908" y="1080" fill="#007668" font-size="17" font-weight="700" text-anchor="start">고정 MCP 호출</text>
+<text x="908" y="1104" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">whoami · planKey</text>
+<text x="908" y="1124" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">create_new_file 1회</text>
+<text x="908" y="1144" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">get_metadata / use_figma</text>
+<rect x="1182" y="1054" width="250" height="106" rx="9" fill="#e1f6f0" stroke="#007668" />
+<rect x="1184" y="1064" width="4" height="86" rx="2" fill="#007668" stroke="none" />
+<text x="1197" y="1080" fill="#007668" font-size="17" font-weight="700" text-anchor="start">Figma 응답</text>
+<text x="1197" y="1104" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">file_key + file_url</text>
+<text x="1197" y="1124" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">편집기 및 접근 확인</text>
+<text x="1197" y="1144" fill="#415c70" font-size="14.5" font-weight="400" text-anchor="start">Design · FigJam · Slides</text>
+<path d="M276 1089H315" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
+<path d="M315 1131H276" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
+<path d="M565 1089H604" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
+<path d="M604 1131H565" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
+<path d="M854 1089H893" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
+<path d="M893 1131H854" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
+<path d="M1143 1089H1182" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
+<path d="M1182 1131H1143" fill="none" stroke="#007668" stroke-width="2.8" marker-end="url(#tip1)"/>
+<text x="729" y="1193" fill="#007668" font-size="16" font-weight="700" text-anchor="middle">키 확인 → 등록만 복구 → local.files.json 원자적 교체와 백업 → files / stat → peek</text>
+<text x="729" y="1223" fill="#a34a2c" font-size="15" font-weight="650" text-anchor="middle">응답 유실 → outcome_unknown → 재시작해도 동일 요청과 별칭의 중복 생성 차단</text>
+<text x="729" y="1252" fill="#415c70" font-size="14" font-weight="400" text-anchor="middle">각 버전에서 사용할 수 있었던 기능을 표시했습니다. 화살표는 데이터가 이동하는 방향입니다.</text>
 </svg>

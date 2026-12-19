@@ -2,13 +2,13 @@
 
 [한국어](ARCHITECTURE.ko.md) · [Editable StarUML project](docs/architecture.en.mdj) · [Offline version comparison](docs/bridge-architecture.html) · [Release checklist](AGENTS.md)
 
-## Current architecture · 0.4.7
+## Current architecture · 0.5.0
 
 Read the top row from left to right and follow the replies back to Paperclip. The lower rows show image inspection, placement and an independent QA process. Green marks additions, blue marks changes and amber marks constraints.
 
 [![Full data flow for Paperclip, the local bridge, Antigravity and Figma](docs/architecture.en.svg)](docs/architecture.en.svg)
 
-**Changes in 0.4.7** The bridge supplies `fileKey`, `code` and `description` for the read-only `use_figma` check. Operators can preload the three existing Figma tool schemas. `toolCheck` distinguishes rejected CLI events while file reads remain blocked. When a successful HTTP response has an unrecognized placement receipt, a fixed `receiptCheck` code identifies the rejected condition without recording the response body. If HTTP 200 lacks a recognized node field, a guarded read can confirm the placement. A single unfamiliar node identifier in a flat success response must agree with the independent read.
+**Changes in 0.5.0** Two designer tools share the queue. A fixed MCP client reuses the local CLI OAuth session, checks the approved plan and saves the creation receipt before registration. General agent runs still prohibit file creation.
 
 Open the HTML file locally to switch languages and compare two consecutive designs at the same scale. Each entry below also opens the full system for that version.
 
@@ -17,9 +17,9 @@ Open the HTML file locally to switch languages and compare two consecutive desig
 Download the [English model](docs/architecture.en.mdj) or the [Korean model](docs/architecture.ko.mdj) using **Download raw file**. Open it using **File → Open** in StarUML. Each file contains native model elements and editable diagrams.
 
 1. **System architecture** shows the bridge boundary and component dependencies for the selected build. Arrows point toward the component in use.
-2. **MCP tool contracts** groups all 18 operations into four interfaces. Select an operation to read its input and output documentation.
+2. **MCP tool contracts** groups all 21 tool entries into four interfaces. Select an operation to read its input and output documentation.
 3. **Sequences** show polling, viewing a PNG, image placement and offline QA in execution order.
-4. **Data flow** labels requests and results for image inspection and placement. Enable StarUML’s data flow diagram support for these two views.
+4. **Data flow** labels requests and results for image inspection and placement. Enable StarUML’s data flow diagram support for these three views.
 5. **Earlier versions** contains a full component diagram per design. Select a version’s model for its problem, change, evidence and limits.
 
 The two projects are generated. Save manual edits separately before running `npm run architecture`.
@@ -56,6 +56,14 @@ flowchart TD
     Q -->|"Ready to run"| R["Select operation"]
     R -->|"Node reads"| N["Inspect via CLI"]
     R -->|"Other calls"| W["CLI lookup or edit"]
+    R -->|"create_file or register_file"| M["Alias and capacity lock"]
+    M -->|"Creation only"| H["whoami and allowed plan / project"]
+    H -->|"Commit requestId before POST"| C["create_new_file once"]
+    C -->|"No reliable key"| X["outcome_unknown blocks replay"]
+    C -->|"Save file_key"| D1["Durable receipt"]
+    M -->|"Approved URL or saved receipt"| D1
+    D1 -->|"Verify editor and metadata"| E["Atomic registry and backup"]
+    E -->|"files and stat"| J
     R -->|"place"| K["Check required fields and empty rectangle for replacement"]
     K -->|"Approved tools · optional eager"| U["CLI upload reservation"]
     K -->|"Rejected tool event"| Y
@@ -127,9 +135,9 @@ flowchart TD
 
 </details>
 
-## Inputs and outputs for all 18 tools
+## Inputs and outputs for all 21 tools
 
-The bridge exposes nine tools by default. Starting it with `--drafts` adds nine write tools. A write also requires `writable: true` for the selected file. Pass the registered alias as `file` to make the target explicit. The default is `test`. Use node IDs such as `12:34` from that file. Unknown fields are rejected.
+Nine tools are available by default. Draft mode adds nine Design writes and two file operations and a short registration alias. Design writes require writable access. Use an explicit file alias.
 
 ### Local calls · immediate results
 
@@ -138,7 +146,7 @@ Read the JSON string in `content[0].text`. A dash means the tool takes no argume
 | Tool | Required | Optional | Output |
 | --- | --- | --- | --- |
 | `ping` | — | — | `service`, `version`, `draftMode`, `running`, `activeJobs`, `queuedJobs`, `maxConcurrent`, `maxQueued`, `message`. Checks the bridge only. |
-| `files` | — | — | `files[]` with `alias`, `default`, `writable`. |
+| `files` | — | — | Bridge scope, alias, name, editorType, default, writable, status, registeredAt and operations. |
 | `assets` | — | — | `assets[]` with `name`, `mime`, `bytes` (size), `sha256`. Paths and contents stay private. |
 | `jobs` | — | `offset` ≥ 0, `limit` 1–100 | `activeJobs`, `queuedJobs`, `total`, `offset`, `limit`, `items[]`, `nextOffset`. Defaults are 0 and 50. Stop at `null`. |
 | `stat` | `jobId` | `includeImages` or `imageMode` | Job state and final `result` when available. Image modes are described below. |
@@ -203,7 +211,53 @@ Stop polling at any terminal state. Read `finishedAt` and `result`. Completed jo
 - `imageMode: "file"` returns a separate `jobId`, `status`, `imageStatus` response. On `ready`, open only the matching `imageFiles[].path` with `read_file` on the same trusted host. The cache may expire before `imageExpiresAt` and lasts at most five minutes. Immediately call `imageMode: "release"` even if viewing fails. Check for `released` or `cleanup_failed`. Other statuses include `pending` and `unavailable`. Keep paths, job IDs and image data private.
 - For `place`, `result.uploadPhase` distinguishes `before_post` (no image POST), `post_unconfirmed` (possible change, inspect without resubmitting) and `placed` (receipt with `nodeId`). Failures may include `reason` and `httpStatus`. A receipt can still carry `visualCheck: "unverified"`. `reported_full` requires a successful review of that node with complete metadata and full screenshot evidence. The optional `placementProof=post_and_readback` requires HTTP 200, one SHA-1 or SHA-256 matching the submitted bytes, an unchanged SHA-256 registration and an independent matching Figma image fill. On macOS, a new frame requires at most 511 prior top-level nodes and exactly one addition on the same page in unchanged sibling order. An unavailable inventory stops before POST. For replacement the exact prechecked rectangle and page must match. Every read needs one matching pre-tool hook and completed CLI event in the same session. Temporary hook files are removed after each read. Windows uses direct receipts only. A missing node never triggers a second POST. If reconciliation fails, `readbackCheck` distinguishes scope, receipt shape, digest, registration, read and node mismatches.
 
+### File jobs · draft mode
+
+| Tool | Required | Optional | Output |
+| --- | --- | --- | --- |
+| `create_file` | `alias` `name` `requestId` | `editorType` `target` | Job. Poll for alias, URL and registration, partial receipt or unknown outcome. |
+| `reg_file` | `alias` `url` | — | Short alias for the same register_file job. |
+| `register_file` | `alias` `url` | — | Job. Poll for verified read-only registration. |
+
+The fixed client loads official skill resources and sends only validated MCP requests to the official endpoint. SQLite serializes registry changes across processes. A missing reply leaves a permanent send record. A confirmed key allows registration-only repair. Back up both stores together. Legacy names fall back to aliases and timestamps can be null. A successful non-mutating plugin probe cannot guarantee future edit access. [Policy and recovery](MANAGED-FILES.md).
+
 # Design history by version
+
+
+## 0.5.0 · Managed files and durable creation receipts
+
+<details>
+<summary>Full architecture · 0.5.0</summary>
+
+![Full architecture · 0.5.0](docs/history/0.5.0.en.svg)
+
+</details>
+
+```mermaid
+sequenceDiagram
+    participant P as Paperclip
+    participant B as Bridge
+    participant S as SQLite + JSON
+    participant F as Figma MCP
+    P->>B: create_file or approved register_file
+    B->>F: whoami for new files
+    F-->>B: plan key and seat
+    B->>S: reserve alias and requestId
+    opt New authorized request
+        B->>F: create_new_file once
+        F-->>B: file_key and URL or missing reply
+        B->>S: persist key or block unknown outcome
+    end
+    B->>F: verify metadata for known key
+    F-->>B: editor and access
+    B->>S: replace registry with backup
+    B-->>P: stat and files
+```
+
+- **Problem** Designers needed an operator for every new file and a lost reply could cause duplicates.
+- **Change** Pin plan and project, reserve each request, persist receipts and register verified keys. Reuse the existing queue and CLI OAuth.
+- **Evidence** Local fixtures cover concurrent targets, duplicate IDs, registration faults, lost replies, restart and read-only enforcement.
+- **Limits** Public creation starts disabled. Verify plan, access and PNG viewing live. Existing files require approval or history. FigJam and Slides support file-level peek only.
 
 ## 0.4.7 · Check the replacement request and distinguish rejected tool events
 

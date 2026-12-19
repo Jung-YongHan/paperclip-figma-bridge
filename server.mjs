@@ -6,10 +6,12 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
-const VERSION = '0.4.7';
+const VERSION = '0.5.0';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 import { toolList, validate, isWrite } from './actions.mjs';
-import { resolveFile, listFiles } from './files.mjs';
+import { management } from './managed.mjs';
+import { remote } from './remote.mjs';
+import { resolveFile, listFiles, fileInfo } from './files.mjs';
 import {guardedRead} from './placement-read.mjs';
 import {placeImage} from './upload.mjs';
 import { listAssets, assetDigest } from './assets.mjs';
@@ -26,7 +28,7 @@ function configOK(c) {
       !/^[a-f0-9]{64}$/.test(c.token || '') || !isAbsolute(c.agyPath || '') ||
       (c.figmaServerName != null && (typeof c.figmaServerName!=='string' || !/^[a-zA-Z0-9_.-]{1,64}$/.test(c.figmaServerName))) ||
       (c.model != null && (typeof c.model !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(c.model))) ||
-      !/^https:\/\/www\.figma\.com\/design\/[A-Za-z0-9]{6,128}\/Bridge-Design$/.test(c.fileUrl || '')) {
+      c.fileUrl!==null && !/^https:\/\/www\.figma\.com\/design\/[A-Za-z0-9]{6,128}\/Bridge-Design$/.test(c.fileUrl || '')) {
     throw new Error('Invalid local.config.json. Run node setup.mjs on your Mac.');
   }
   return c;
@@ -41,7 +43,9 @@ export function runAgy(prompt, config, operation, signal, context = {}) {
     try {
       const env={...process.env};
       for(const key of Object.keys(env))if(/^FIGMA_.*TOKEN$/i.test(key)||key==='PAPERCLIP_API_KEY')delete env[key];
-      if(context.readCheck)args.push('--disable-slash-commands','--settings',JSON.stringify({permissions:{deny:['command(*)','read_file(*)','write_file(*)','read_url(*)','execute_url(*)','mcp(figma/upload_assets)']}}));
+      const deny=['command(*)','write_file(*)','read_url(*)','execute_url(*)',...['create_new_file','create_branch','generate_figma_design','generate_diagram','set_comment_resolved_state','send_code_to_figma'].map(x=>'mcp('+(config.figmaServerName||'figma')+'/'+x+')')];
+      if(context.readCheck)deny.push('read_file(*)','mcp(figma/upload_assets)');
+      args.push('--disable-slash-commands','--settings',JSON.stringify({permissions:{deny}}));
       if(streaming)trace=traceReader({readCheck:context.readCheck,cwd:context.cwd,config,args:context.args,operation,viewFiles:context.viewFiles,home:context.home});
       child = (context.launch || spawn)(config.agyPath, args, {env,
         cwd: context.cwd || join(ROOT, 'work'), shell: false, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true
@@ -102,30 +106,37 @@ export function runAgy(prompt, config, operation, signal, context = {}) {
 }
 
 export function createExecutor(config, {
-  drafts = false, runner = runAgy, placementRead = guardedRead, uploadRequest, root = ROOT, log = msg => console.log(msg),
+  drafts = false, runner = runAgy, connect = remote, placementRead = guardedRead, uploadRequest, root = ROOT, log = msg => console.log(msg),
   maxConcurrent = config.maxConcurrent, maxQueued = config.maxQueued
 } = {}) {
   configOK(config);
   const ok = obj => ({ content: [{ type: 'text', text: JSON.stringify(obj) }] });
   const fail = message => ({ ...ok({ error: message }), isError: true });
+  const managed=management(root,config,connect);
   function targetFor(name, args) {
     if (name === 'who') return null;
     const file = resolveFile(root, config, args.file);
+    if(file.editorType!=='design'&&(name!=='peek'||args.nodeId))throw Error('This editor supports file-level peek only.');
     if (isWrite(name) && !file.write) throw Error('This file is read-only.');
     return file.fileUrl;
   }
   const media = imageCache(Date.now, (images,expires)=>stagePreview(root,config.token,images,expires), log);
   const reads = inspector({runner,media});
-  const queue = createQueue({ maxConcurrent, maxQueued, execute, log, onForget:media.forget });
+  const queue = createQueue({ maxConcurrent, maxQueued, execute, log, onForget:media.forget, onFinish:managed.forget });
 
   async function execute({ job, key, args, digest }, signal) {
     const name = job.operation;
+    if(name==='create_file'||name==='register_file')return managed.execute(job,args,signal);
     const cfg = { ...config, fileUrl: key ?? config.fileUrl };
     let cwd, started = false;
     try {
       // Never silently retarget a job when the operator edits an alias or asset.
       if (signal.aborted || targetFor(name, args) !== key)
         throw Error('File registration changed.');
+      if(name==='peek'&&fileInfo(key).editorType!=='design'){
+        const info=await connect(signal).inspect(fileInfo(key),false);
+        return {ok:true,report:{outcome:'completed',tools:['use_figma'],evidence:JSON.stringify(info),figmaUrl:key}};
+      }
       const work = join(root, 'work');
       mkdirSync(work, { recursive: true, mode: 0o700 });
       if (!lstatSync(work).isDirectory()) throw Error('Invalid work directory.');
@@ -171,11 +182,13 @@ export function createExecutor(config, {
 
   function call(name, args) {
     try {
+      if(name==='reg_file')name='register_file';
       validate(name, args, drafts);
       if (name === 'ping') return ok({ service: 'Paperclip Figma Bridge', version: VERSION,
         draftMode: drafts, ...queue.counts(), message: 'Local bridge reachable; Figma authentication not checked.' });
       if (name === 'stat') {
-        const job=queue.stat(args.jobId);
+        let job;
+        try{job=queue.stat(args.jobId);}catch{job=managed.recover(args.jobId);}
         if(!args.imageMode && !args.includeImages) return ok(job);
         const {jobId,status,operation}=job;
         const imageReply=fields=>ok({jobId,status,...fields});
@@ -206,8 +219,11 @@ export function createExecutor(config, {
         return response;
       }
       if (name === 'jobs') return ok(queue.jobs(args));
-      if (name === 'files') return ok({ files: listFiles(root, config, drafts) });
+      if (name === 'files') return ok({ scope:'bridge', files: listFiles(root, config, drafts) });
       if (name === 'assets') return ok({ assets: listAssets(root) });
+      if(name==='create_file'||name==='register_file'){
+        return ok(managed.submit(queue,name,args));
+      }
       const key = targetFor(name, args);
       const digest = name === 'place' ? assetDigest(root, args.asset) : undefined;
       return ok(queue.submit({ name, key, args, write: isWrite(name), digest }));

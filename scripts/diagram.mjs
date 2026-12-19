@@ -2,7 +2,7 @@
 // The explicit release list prevents a new release from inheriting an
 // unreviewed snapshot. A documentation-only bump can reuse its predecessor.
 export function diagram(version, lang='en', highlight=true) {
-  const versions=['0.2.0','0.3.0','0.3.1','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7'];
+  const versions=['0.2.0','0.3.0','0.3.1','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.5.0'];
   const i=versions.indexOf(version);
   if(i<0)throw Error('Review the architecture snapshot for '+version);
   const t=(en,ko)=>lang==='ko'?ko:en;
@@ -10,7 +10,7 @@ export function diagram(version, lang='en', highlight=true) {
   const xs=[26,315,604,893,1182], w=250, h=106, ink='#152f41', dim='#415c70',
     neutral='#557487', fresh='#007668', edit='#3b55bd', warn='#a34a2c';
   const q=i>=1, sections=i>=3, spill=i>=4, viewer=i>=7, preview=i>=8, send=i>=9;
-  const height=send?1052:922;
+  const height=i>=11?1280:send?1052:922;
   const out=[];
   function text(x,y,s,size=15,fill=dim,bold=400,a='middle'){
     out.push(`<text x="${x}" y="${y}" fill="${fill}" font-size="${size}" font-weight="${bold}" text-anchor="${a}">${esc(s)}</text>`);
@@ -54,7 +54,7 @@ export function diagram(version, lang='en', highlight=true) {
     text(x+b/2,127,role,14);
   }
   const y=144;
-  tile(0,y,t('01   Tool request','01   도구 요청'),['tools/call  ·  '+(sections?'18':'17')+t(' tools','개 도구'),t('File alias, node ID, brief','파일 별칭, 노드 ID, 요구사항'),t('Asset alias for placement','이미지 배치 시 에셋 별칭')],state(0,[3]));
+  tile(0,y,t('01   Tool request','01   도구 요청'),['tools/call  ·  '+(i>=11?'21':sections?'18':'17')+t(' tools','개 도구'),t('File alias, node ID, brief','파일 별칭, 노드 ID, 요구사항'),t('Asset alias for placement','이미지 배치 시 에셋 별칭')],state(0,[3]));
   tile(1,y,t('Input checks','입력 검증'),['127.0.0.1  ·  /mcp',t('Bridge token and schema','브리지 토큰과 입력 형식'),t('draftMode + writable','편집 모드와 쓰기 권한')],state(0));
   tile(2,y,q?t('Job queue','작업 대기열'):t('Single job','단일 작업'),q?[t('Defaults  2 active / 16 waiting','기본 실행 2건 / 대기 16건'),t('Exclusive writes per file','쓰는 동안 같은 파일은 대기'),i>=2?t('Both limits configurable','두 한도 모두 설정 가능'):t('CLI concurrency 1–4','CLI 동시 실행 1~4건')]:[t('One active job at a time','한 번에 한 작업만 실행'),t('Busy rejects new jobs','실행 중 새 요청 거절'),'jobId'],q?state(1,[2]):3);
   tile(3,y,t('Scoped command','작업별 명령'),['agy --sandbox',t('Registered file + arguments','등록 파일과 실행 인수'),t('Existing Figma sign-in','기존 Figma 인증 사용')],state(0));
@@ -72,7 +72,7 @@ export function diagram(version, lang='en', highlight=true) {
   arrow('M640 250V267H512V285');text(547,262,'jobId',13,dim,500,'start');
   const a=426;
   tile(0,a,t('Local requests','로컬 조회'),[sections?'ping · files · assets · jobs':'ping · files · assets',preview?'stat · inline / file / release':sections?'stat  ·  includeImages':'stat  ·  jobId',preview?t('read_file on this host','같은 컴퓨터에서 직접 열람'):t('Client reads the result','작업별 결과 확인')],state(0,[3,8]));
-  tile(1,a,t('Local stores','로컬 저장소'),[t('File and asset registries','파일과 에셋 등록 정보'),t('Job history in memory','메모리 내 작업 이력'),sections?t('Active and queued jobs','실행 목록과 대기 순번'):t('Current job state','현재 작업 상태')],state(0,[1,3]));
+  tile(1,a,t('Local stores','로컬 저장소'),[t('File and asset registries','파일과 에셋 등록 정보'),i>=11?t('SQLite creation journal','SQLite 생성 기록'):t('Job history in memory','메모리 내 작업 이력'),sections?t('Active and queued jobs','실행 목록과 대기 순번'):t('Current job state','현재 작업 상태')],state(0,[1,3]));
   across(a+40,0,1);across(a+70,1,0);
   tile(2,a,preview?t('Temporary PNG','검수용 임시 PNG'):sections?t('Image cache','검수 이미지 캐시'):t('Inline data','인라인 응답'),preview?[t('Target and reference only','대상과 비교 기준만 제공'),t('Valid for up to 5 minutes','최대 5분 보관'),t('release clears the preview','release로 즉시 해제')]:sections?[t('Cached review images','검수 이미지 보관'),t('MCP image blocks','MCP 이미지 블록'),t('Client display may vary','클라이언트 표시 방식에 의존')]:[t('Use tool evidence','도구가 반환한 근거'),t('No section recovery','영역 분할 복구 미지원'),t('Large images may be lost','큰 이미지 누락 가능')],preview?state(8):sections?state(3):3);
   if(sections){across(a+52,2,1,state(3,[8]));arrow('M729 391V426')}
@@ -85,7 +85,7 @@ export function diagram(version, lang='en', highlight=true) {
   tile(4,a,t('Design state','디자인 상태'),[t('Editable frames and fills','프레임과 이미지 채움'),t('Variables and components','변수와 컴포넌트'),t('Links and interactions','프로토타입과 상호작용')]);
   arrow('M1262 391V426');arrow('M1352 426V391');
   text(22,581,t('03   Image placement','03   이미지 배치'),19,ink,700,'start');
-  text(1435,581,send?t('Only the image POST goes directly from the bridge to Figma','이미지 본문 전송만 Bridge에서 Figma로 직접 연결'):t('The CLI is responsible for the upload','CLI에 이미지 업로드를 위임'),15,send?fresh:dim,600,'end');
+  text(1435,581,i>=11?t('The bridge submits the approved image directly','브리지가 검증한 이미지를 직접 전송'):send?t('Only the image POST goes directly from the bridge to Figma','이미지 본문 전송만 Bridge에서 Figma로 직접 연결'):t('The CLI is responsible for the upload','CLI에 이미지 업로드를 위임'),15,send?fresh:dim,600,'end');
   const b=600;
   tile(0,b,'place',[t('File + registered asset','파일과 등록 이미지'),t('Optional target node','교체할 때 대상 노드 지정'),'nodeId + replaceFill']);
   tile(1,b,t('Registered image','등록 이미지'),[t('Local copy and digest','로컬 등록 사본과 해시'),t('No path from the agent','에이전트 경로 입력 금지'),t('Check file access','파일 쓰기 권한 확인')]);
@@ -116,6 +116,18 @@ export function diagram(version, lang='en', highlight=true) {
       text(874,797,t('Independent request with a separate token','독립 조회 요청 · 별도 토큰 사용'),15,fresh,650);
       text(874,845,t('Metadata and image data','메타데이터와 이미지'),15,dim);
     }else text(729,807,i===4?t('Removed the optional REST reader. Recovery uses the current CLI session.','선택형 REST 조회를 제거하고 현재 CLI 세션의 응답만 복구합니다.'):t('Image transfer and screenshot inspection are separate operations.','이미지 배치와 검수용 스크린샷 열람은 별도 작업입니다.'),16,dim);
+  }
+  if(i>=11){
+    const k=state(11),y=1054;
+    text(729,1029,t('05   Managed files    /    Official MCP with the existing Antigravity OAuth session','05   파일 관리    /    기존 Antigravity OAuth 인증으로 공식 MCP 직접 호출'),17,ink,700);
+    tile(0,y,t('Designer','디자이너'),['create_file · requestId','register_file / reg_file · URL',t('files · bridge scope','files · 브리지 등록 목록')],k);
+    tile(1,y,t('Policy and queue','정책과 대기열'),['alias · editor · limit',t('Approved key or history','승인 키 또는 생성 이력'),t('Plan + default project','플랜과 기본 프로젝트')],k);
+    tile(2,y,t('Request journal','요청 기록'),['SQLite · requestId',t('Reserve before send','발송 전 예약'),t('Save key before register','등록 전 키 저장')],k);
+    tile(3,y,t('Fixed MCP calls','고정 MCP 호출'),['whoami · planKey',t('create_new_file once','create_new_file 1회'),'get_metadata / use_figma'],k);
+    tile(4,y,t('Figma response','Figma 응답'),['file_key + file_url',t('Editor and access','편집기 및 접근 확인'),t('Design · FigJam · Slides','Design · FigJam · Slides')],k);
+    for(let j=0;j<4;j++){across(y+35,j,j+1,k);across(y+77,j+1,j,k);}
+    text(729,1193,t('Confirmed key → register only → atomic local.files.json + backup → files / stat → peek','키 확인 → 등록만 복구 → local.files.json 원자적 교체와 백업 → files / stat → peek'),16,fresh,700);
+    text(729,1223,t('Missing reply → outcome_unknown → block duplicate request and alias across restarts','응답 유실 → outcome_unknown → 재시작해도 동일 요청과 별칭의 중복 생성 차단'),15,warn,650);
   }
   text(729,height-28,t('Arrows show the direction of data flow. Each snapshot includes the capabilities available at that point.','각 버전에서 사용할 수 있었던 기능을 표시했습니다. 화살표는 데이터가 이동하는 방향입니다.'),14,dim);
   out.push('</svg>');

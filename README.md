@@ -6,7 +6,9 @@ Give a Paperclip agent access to Figma Design through an Antigravity CLI (`agy`)
 
 This independent, local MCP server is useful when Paperclip's isolated runtime cannot see the Figma connection in your usual CLI profile. The bridge runs as your local user. Paperclip receives a separate bridge token. Google and Figma sign-in stay with the CLI.
 
-**Version 0.4.7** starts in read-only mode. It runs two independent jobs by default and queues conflicting requests to the same file.
+**Version 0.5.0** starts in read-only mode. It runs two independent jobs by default and queues conflicting requests to the same file.
+
+[Install and upgrade managed files](MANAGED-FILES.md) · Start with `node setup.mjs --empty` if no file exists. File creation is disabled by default. Configure allowed destinations and agent access before enabling it.
 
 ## System architecture
 
@@ -91,7 +93,7 @@ Wait for the queue and active jobs to drain. Stop the foreground server with Con
 node server.mjs --drafts --concurrency 2
 ```
 
-Expect **18 tools**. The reserved `test` file now accepts writes. Other files must be registered with `--write`.
+Expect **21 tools including one alias**. Existing registrations start read-only. New Design files follow administrator policy.
 
 To make one **real change** to the test file, run the following once in the second terminal. It creates a uniquely named wireframe, reads it back, and requests a visual review. Open the returned link to confirm the editable layers. Each run creates another frame.
 
@@ -156,7 +158,7 @@ Tool call history may persist after cleanup. These copies contain no viewer chec
 
 ## Files and assets
 
-Register files locally and give agents aliases. The following commands prompt for two distinct Figma Design URLs.
+Reuse aliases from `files` first. Designers can use `create_file` or `register_file` under [administrator policy](MANAGED-FILES.md). Operators may also register files locally. The following commands prompt for two distinct Figma Design URLs.
 
 ```sh
 node files.mjs add reference
@@ -234,11 +236,12 @@ Run `node probe.mjs --call jobs` to see active and queued jobs, their file alias
 Match `review` and `handoff` entries in `jobs` by the `queueRef` returned at submission. Keep the original `jobId` private for `stat` calls. It can grant access to cached images. The timestamps `submittedAt`, `startedAt` and `finishedAt` use UTC ISO 8601 strings when available. Update clients that previously read `finishedAt` as epoch milliseconds. While a job is `queued` or `running`, poll `stat` at least five seconds apart.
 
 - `reported_completed` means the CLI reported success. Check `result.report.evidence`, the returned node link, and the design in Figma.
-- `partial` is a terminal read result. Read `result.reasons` and the available evidence to see what is missing. Stop polling that job.
+- For partial creation, reuse the original arguments for registration only. Unknown creation blocks replay.
+- For reads, `partial` is a terminal result. Read `result.reasons` and the available evidence to see what is missing. Stop polling that job.
 - `failed` or `cancelled` means the request did not complete successfully. Inspect any related changes before resubmitting.
 - `outcome_unknown` means a write may have partially or fully landed. The bridge cancels queued writes to that file. New submissions can still be accepted. Pause edits and reconcile the actual file before sending anything else.
 
-The bridge keeps up to 64 finished jobs for up to 30 minutes by default. If the combined active and waiting limits exceed 64, the history capacity grows to match their sum. Restarting the server loses queued work and status history. A client timeout or a missing job record gives no assurance that a write was skipped. **Never retry a write automatically.** Wait for prerequisite results before scheduling dependent jobs. File ordering only covers this bridge process, so coordinate manual edits and other clients separately.
+The bridge keeps up to 64 finished jobs for up to 30 minutes by default. If the combined active and waiting limits exceed 64, the history capacity grows to match their sum. Restarting loses queued work and ordinary status history. Creation records persist. A client timeout or a missing job record gives no assurance that a write was skipped. **Never retry a write automatically.** Wait for prerequisite results before scheduling dependent jobs. File ordering only covers this bridge process, so coordinate manual edits and other clients separately.
 
 ## Tool reference
 
@@ -247,6 +250,7 @@ The bridge keeps up to 64 finished jobs for up to 30 minutes by default. If the 
 | Local | `ping`, `files`, `assets`, `jobs`, `stat` | Inspect service state, aliases, and job results |
 | Remote reads | `who`, `peek`, `review`, `handoff` | Check the account, inspect metadata, review a rendered screen, or prepare developer notes |
 | Draft screens | `flow`, `wire`, `draft`, `revise` | Draw a flow in Figma Design, add a wireframe or polished screen, or revise a copy |
+| Managed files | `create_file`, `register_file` / `reg_file` | Create at an approved destination or register an approved URL read-only |
 | Local design system | `component`, `tokens` | Create components and variants or reuse matching variables and text styles |
 | Interaction and edits | `proto`, `edit`, `place` | Add same-page prototype links, change exact text in place, or add an image and optionally replace a fill |
 

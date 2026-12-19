@@ -100,7 +100,7 @@ test('jobs are asynchronous, queryable and read-only by default', async t => {
 test('explicit draft mode supports only bounded design arguments and configured file', async t => {
   const {call,calls,rpc,config} = await fixture(t,{drafts:true});
   const tools=(await rpc('tools/list')).body.result.tools;
-  assert.equal(tools.length,18);
+  assert.equal(tools.length,21);
   assert.ok(tools.some(x => x.name === 'draft'));
   assert.equal((await call('draft',{title:'bad',width:390,height:844,brief:'https://example.com'})).isError,true);
   assert.equal((await call('draft',{title:'bad',width:99999,height:844,brief:'mobile screen'})).isError,true);
@@ -145,7 +145,7 @@ test('registered aliases, read-only default and serial writes select the correct
   const url='https://figma.com/design/Example1234/Product?node-id=1-2&t=private';
   changeFile(root,config,'add','product',url);
   const files=await call('files');
-  assert.deepEqual(files.value.files,[{alias:'test',default:true,writable:true},{alias:'product',default:false,writable:false}]);
+  assert.deepEqual(files.value.files.map(({alias,default:d,writable})=>({alias,default:d,writable})),[{alias:'test',default:true,writable:true},{alias:'product',default:false,writable:false}]);
   assert.ok(!JSON.stringify(files).includes('Example'));
   assert.ok(!readFileSync(join(root,'local.files.json'),'utf8').includes('private'));
   assert.throws(()=>changeFile(root,config,'add','duplicate',url,true));

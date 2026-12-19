@@ -5,7 +5,7 @@ import { sequence } from './uml-sequence.mjs';
 import { dataflow } from './uml-dataflow.mjs';
 
 // Append each released design here explicitly. Never infer historical features from the live schema.
-const designs=['0.2.0','0.3.0','0.3.1','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7'];
+const designs=['0.2.0','0.3.0','0.3.1','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.5.0'];
 const notes=[
   ['Single remote job. A concurrent request can be rejected.','원격 작업 한 건만 실행하며 실행 중인 요청이 있으면 다음 요청을 거절합니다.'],
   ['Independent jobs can overlap. Writes lock their file.','독립 작업을 함께 실행하고 같은 파일을 편집하는 동안 다른 작업을 대기시킵니다.'],
@@ -17,7 +17,8 @@ const notes=[
   ['Verify viewer evidence and check digits for supported images.','뷰어의 이미지 열람 증거를 확인합니다. 지원하는 이미지에는 확인 숫자를 사용합니다.'],
   ['Agents can view temporary PNGs and release them immediately.','에이전트가 임시 PNG를 열람한 뒤 즉시 해제할 수 있습니다.'],
   ['The CLI reserves the upload. The bridge sends the image once.','CLI가 업로드를 예약하고 브리지가 이미지 본문을 한 번 전송합니다.'],
-  ['Check the reservation and confirm hash-only responses through an independent read.','예약 검사를 수행하고 이미지 해시만 반환되면 별도 조회로 배치를 확인합니다.']
+  ['Check the reservation and confirm hash-only responses through an independent read.','예약 검사를 수행하고 이미지 해시만 반환되면 별도 조회로 배치를 확인합니다.'],
+  ['Check plan and request ID. Recover registration by key. Never recreate an uncertain file.','플랜과 요청 ID를 대조합니다. 키로 등록을 복구하고 결과 불명 시 재생성을 금지합니다.']
 ];
 
 function snapshot(owner,release,t,brand,first){
@@ -32,7 +33,7 @@ function snapshot(owner,release,t,brand,first){
     t('Dashed arrows point to the service used.    Green = added     Blue = modified     Amber = limitation',
       '점선 화살표는 사용하는 서비스 쪽을 가리킵니다.     초록 = 추가     파랑 = 수정     주황 = 제약'));
   const pkg=own(model,'UMLPackage','local','Bridge');
-  const group=classifier(d,pkg,380,100,728,709,'group');
+  const group=classifier(d,pkg,380,100,728,i>=11?882:709,'group');
   const status=(added,edits=[])=>i===added?'new':edits.includes(i)?'changed':'base';
   const items={};
   const box=(key,c,r,label,state,explanation)=>{
@@ -85,7 +86,16 @@ function snapshot(owner,release,t,brand,first){
   const msg=i>=10?t('Check code and description. Match the POST hash to a verified node. Inspect toolCheck and placementProof.','설명과 검사 코드를 대조합니다. 전송 해시와 노드가 일치하는지 확인하고 toolCheck와 placementProof를 구분합니다.'):i>=9?t('The CLI calls upload_assets. The bridge sends the image. Check visualCheck after placement.','CLI가 upload_assets로 주소를 받으면 브리지가 전송합니다. 배치 후 visualCheck를 확인합니다.'):
     t('A request alone does not establish whether the image was placed.','요청만으로 실제 이미지 배치를 확인할 수 없습니다.');
   textView(d,'placement',{left:39,top:518,width:228,height:101},msg,true,13);
-  textView(d,'summary',{left:39,top:836,width:1408,height:48},t('Release','버전')+' '+version+'    '+t(...notes[i]),false,16);
+  if(i>=11){
+    box('files',1,4,t('File policy and registry','파일 정책과 등록부'),status(11),description[1]);
+    box('journal',2,4,t('Creation journal','생성 기록'),status(11),description[3]);
+    box('fixed',3,4,t('Official MCP client','공식 MCP 호출'),status(11),description[1]);
+    edge('files','journal','requestId',status(11));
+    edge('journal','fixed','planKey',status(11));
+    edge('fixed','figma','MCP',status(11),[[1450,890],[1500,890],[1500,368],[1450,368]]);
+    edge('queue','files','alias',status(11),[[826,194],[792,194],[792,890],[662,890]]);
+  }
+  textView(d,'summary',{left:39,top:i>=11?1008:836,width:1408,height:48},t('Release','버전')+' '+version+'    '+t(...notes[i]),false,16);
   return {model,items};
 }
 
@@ -100,7 +110,7 @@ function interfaces(root,items,t,contract){
   const sets=[['Local',38,282,540,['ping','files','assets','jobs','stat']],
     ['Read',741,282,664,['who','peek','review','handoff']],
     ['Draft',38,596,540,['wire','draft','revise','edit','flow']],
-    ['Design',741,596,664,['component','tokens','proto','place']]];
+    ['Design',741,596,664,['component','tokens','proto','place','create_file','register_file','reg_file']]];
   for(const [key,x,y,w,names] of sets){
     const api=own(owner,'UMLInterface',key,'I'+key+'Tools',{operations:[]});
     for(const name of names){
@@ -117,7 +127,7 @@ function interfaces(root,items,t,contract){
       }
       param('result',{direction:'return',type:returns[name]||'Job',documentation:row[3]});
     }
-    const v=classifier(d,api,x,y,w,194);
+    const v=classifier(d,api,x,y,w,key==='Design'?222:194);
     Object.assign(v.v,{showType:true,showMultiplicity:false,showOperationSignature:true});
     const dest=x+w/2;
     const lane=x<500?610:700;
@@ -182,6 +192,21 @@ function interactions(root,items,t,qa){
     ['agy','place',t('Read evidence','조회 근거'),1],
     ['pc','place','stat(jobId)'],
     ['place','pc','uploadPhase + visualCheck',1]
+  ]);
+  draw('files',t('05   Managed files','05   파일 관리'),['pc','queue','files','journal','figma'],[
+    ['pc','queue','create_file / register_file'],
+    ['queue','pc','jobId',1],
+    ['queue','files',t('Alias, policy and capacity','별칭·정책·용량')],
+    ['files','figma','whoami'],
+    ['figma','files','planKey + seat',1],
+    ['files','journal','requestId'],
+    ['journal','figma',t('New only · create_new_file','신규만 create_new_file')],
+    ['figma','journal','file_key / outcome_unknown',1],
+    ['journal','files',t('Known key only','확인된 키만 전달'),1],
+    ['files','figma','get_metadata / use_figma'],
+    ['figma','files',t('Access and editor','접근 권한과 편집기'),1],
+    ['files','queue',t('Atomic registration','원자적 등록'),1],
+    ['queue','pc','stat + files',1]
   ]);
   if(qa) draw('grade',qa.name,qa.roles,qa.events);
   else draw('grade',t('04   Offline QA','04   오프라인 판정'),['Export','Reader','Checks','Report'],[
