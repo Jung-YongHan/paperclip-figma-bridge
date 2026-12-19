@@ -196,3 +196,19 @@ test('no default file is required to create or register the first alias',async t
   assert.equal((await call('files')).files[0].default,false);
   assert.ok((await call('create_file',{...request,alias:'extra',requestId:'extra'})).error);
 });
+
+test('admin check and plans reach the OAuth guard in an isolated CLI process',async t=>{
+  const {spawnSync}=await import('node:child_process');
+  const {copyFileSync}=await import('node:fs');
+  const {root,config}=await setup(t);
+  atomic(join(root,'local.config.json'),config);
+  for(const name of ['files','file-url','storage','remote'])
+    copyFileSync(new URL('./'+name+'.mjs',import.meta.url),join(root,name+'.mjs'));
+  for(const command of [['plans'],['check','test']]){
+    const run=spawnSync(process.execPath,['files.mjs',...command],{
+      cwd:root,encoding:'utf8',timeout:5000,env:{HOME:root,USERPROFILE:root}
+    });
+    assert.equal(run.status,1);
+    assert.match(run.stderr,/Refresh the official Figma connection/);
+  }
+});

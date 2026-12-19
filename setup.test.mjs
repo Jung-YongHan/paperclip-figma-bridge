@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'bridge-setup-'));
   t.after(() => rmSync(root, { force: true, recursive: true }));
-  for (const file of ['setup.mjs', 'files.mjs', 'storage.mjs', 'queue.mjs'])
+  for (const file of ['setup.mjs', 'files.mjs', 'file-url.mjs', 'storage.mjs', 'queue.mjs'])
     copyFileSync(new URL('./' + file, import.meta.url), join(root, file));
   const path = join(root, 'local.config.json');
   const run = (env = {}, args = [], input = 'https://figma.com/design/Sample123/Name?node-id=1-2&t=sensitive') =>

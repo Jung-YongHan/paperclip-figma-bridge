@@ -4,19 +4,8 @@ import { createInterface } from 'node:readline/promises';
 import { atomic,locked,readPrivate } from './storage.mjs';
 
 export const ALIAS='^[a-z][a-z0-9_-]{0,47}$';
-export const paths={design:'design',figjam:'board',slides:'slides'};
-export function fileInfo(raw){
-  if(typeof raw!=='string'||/[\x00-\x20\\]/.test(raw))throw Error('Invalid Figma URL.');
-  const m=/^https:\/\/(?:www\.)?figma\.com\/(design|file|board|slides)\/([A-Za-z0-9]{6,128})(?:\/[^/?#]*)?\/?(?:[?#].*)?$/.exec(raw);
-  if(!m)throw Error('Invalid Figma URL.');
-  const editorType=m[1]==='board'?'figjam':m[1]==='slides'?'slides':'design';
-  return {editorType,fileKey:m[2],fileUrl:'https://www.figma.com/'+paths[editorType]+'/'+m[2]+'/Bridge-Design'};
-}
-export function canonicalUrl(raw){
-  const f=fileInfo(raw);
-  if(f.editorType!=='design')throw Error('Only a Figma Design file is allowed.');
-  return f.fileUrl;
-}
+import { paths,fileInfo,canonicalUrl } from './file-url.mjs';
+export { paths,fileInfo,canonicalUrl };
 export function checkName(alias) {
   if(typeof alias!=='string'||!new RegExp(ALIAS).test(alias)||['test','constructor','prototype'].includes(alias))
     throw Error('Use a distinct lowercase alias. The original test file is reserved.');

@@ -3,7 +3,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { readPrivate } from './storage.mjs';
-import { fileInfo } from './files.mjs';
+import { fileInfo } from './file-url.mjs';
 
 const endpoint='https://mcp.figma.com/mcp';
 const probe='return {editor:figma.editorType, title:figma.root.name, pages:figma.root.children.length}';
