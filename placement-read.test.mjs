@@ -59,3 +59,21 @@ test('hook refuses changed code and a second call, requires matching session and
   await assert.rejects(guardedRead(runner,cfg,AbortSignal.abort(),dir));
   assert.deepEqual(readdirSync(dir),[]);
 });
+
+test('placement prompts include the CLI summary without changing the guarded MCP query',{skip:process.platform==='win32'},async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'placement-summary-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  for(const [id,baseline] of [[undefined,undefined],['2:3',page],['2:4',undefined]]){
+    let checked=false;
+    const runner=async(prompt,_cfg,_op,_signal,{cwd})=>{
+      const {toolSummary,...args}=JSON.parse(prompt.split('\n').at(-1));
+      assert.match(toolSummary,/placement/);
+      assert.deepEqual(args,readArgs(cfg,id,baseline));
+      assert.deepEqual(JSON.parse(readFileSync(join(cwd,'.agents/scope.json'))).expected,args);
+      checked=true;
+      return {};
+    };
+    await assert.rejects(guardedRead(runner,cfg,new AbortController().signal,dir,id,baseline),/Invalid placement read/);
+    assert.equal(checked,true);
+  }
+});

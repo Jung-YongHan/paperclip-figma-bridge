@@ -1,77 +1,129 @@
-import { dirname, join } from 'node:path';
+import { dirname,join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { existsSync, lstatSync, readFileSync, renameSync, writeFileSync, unlinkSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
+import { atomic,locked,readPrivate } from './storage.mjs';
 
-export const ALIAS = '^[a-z][a-z0-9_-]{0,47}$';
-export function canonicalUrl(raw) {
-  let u;
-  try { u = new URL(raw); } catch { throw Error('Invalid Figma Design URL.'); }
-  const match = /^\/(?:design|file)\/([A-Za-z0-9]{6,128})(?:\/[^/]*)?\/?$/.exec(u.pathname);
-  if (!match || u.protocol !== 'https:' || !['www.figma.com','figma.com'].includes(u.hostname) ||
-      u.port || u.username || u.password) throw Error('Only a Figma Design file is allowed.');
-  return 'https://www.figma.com/design/' + match[1] + '/Bridge-Design';
-}
-function checkName(alias) {
-  if (typeof alias !== 'string' || !new RegExp(ALIAS).test(alias) || ['test','constructor','prototype'].includes(alias))
+export const ALIAS='^[a-z][a-z0-9_-]{0,47}$';
+import { paths,fileInfo,canonicalUrl } from './file-url.mjs';
+export { paths,fileInfo,canonicalUrl };
+export function checkName(alias) {
+  if(typeof alias!=='string'||!new RegExp(ALIAS).test(alias)||['test','constructor','prototype'].includes(alias))
     throw Error('Use a distinct lowercase alias. The original test file is reserved.');
 }
-function registry(root, config) {
-  const path = join(root,'local.files.json');
-  const files = new Map([['test',{fileUrl:canonicalUrl(config.fileUrl),write:true}]]);
-  if (!existsSync(path)) return files;
-  try {
-    const stat = lstatSync(path);
-    if (!stat.isFile() || stat.size > 32768 || (process.platform !== 'win32' && (stat.mode & 0o077))) throw Error();
-    const rows = JSON.parse(readFileSync(path,'utf8'));
-    if (!Array.isArray(rows) || rows.length>64) throw Error();
-    for (const {alias,fileUrl,write} of rows) {
+export function policy(root){
+  const p=readPrivate(join(root,'local.policy.json'),{});
+  const {targets=[],editors=['design'],approved=[],limit=64}=p;
+  if(!p||Array.isArray(p)||typeof p!=='object'||!Number.isInteger(limit)||limit<1||limit>64||!Array.isArray(approved)||
+    approved.some(a=>!a||typeof a.fileKey!=='string'||!/^[A-Za-z0-9]{6,128}$/.test(a.fileKey)||
+      !Object.hasOwn(paths,a.editorType)||a.name!==undefined&&(typeof a.name!=='string'||a.name.length>128))||
+    !Array.isArray(editors)||!editors.every(x=>Object.hasOwn(paths,x))||
+    !Array.isArray(targets)||targets.some(t=>!t||typeof t.id!=='string'||!new RegExp(ALIAS).test(t.id)||
+    typeof t.planKey!=='string'||!/^(team|organization)::\d+$/.test(t.planKey)||
+    t.projectId!==undefined&&(typeof t.projectId!=='string'||!/^\d+$/.test(t.projectId)))||
+    new Set(targets.map(t=>t.id)).size!==targets.length)throw Error('Invalid local file policy.');
+  return {targets,editors,limit,approved,enabled:p.enabled===true,write:p.write===true,defaultTarget:p.defaultTarget};
+}
+const indexPath=root=>join(root,'local.files.json');
+export function registry(root,config,path=indexPath(root)){
+  const files=new Map(config.fileUrl===null?[]:[['test',{fileUrl:canonicalUrl(config.fileUrl),write:true,editorType:'design'}]]);
+  try{
+    const rows=readPrivate(path,[]);
+    if(!Array.isArray(rows)||rows.length>64)throw Error();
+    for(const {alias,fileUrl,write,name,registeredAt,editorType} of rows){
       checkName(alias);
-      if (files.has(alias) || typeof write!=='boolean' || fileUrl!==canonicalUrl(fileUrl) ||
-          [...files.values()].some(f=>f.fileUrl===fileUrl)) throw Error();
-      files.set(alias,{fileUrl,write});
+      const f=fileInfo(fileUrl);
+      if(files.has(alias)||typeof write!=='boolean'||fileUrl!==f.fileUrl||
+          editorType!==undefined&&editorType!==f.editorType||name!==undefined&&(typeof name!=='string'||name.length>256)||
+          registeredAt!==undefined&&!Number.isFinite(Date.parse(registeredAt))||
+          [...files.values()].some(x=>fileInfo(x.fileUrl).fileKey===f.fileKey))throw Error();
+      files.set(alias,{fileUrl,write,name,registeredAt,editorType:f.editorType});
     }
     return files;
-  } catch { throw Error('Check local.files.json structure and private permissions (600).'); }
+  }catch{throw Error('Check local.files.json structure and private permissions (600).');}
 }
-export function resolveFile(root,config,alias='test') {
-  const file = registry(root,config).get(alias);
-  if (!file) throw Error('Unregistered file. Check files before requesting a job.');
-  return file;
+export function resolveFile(root,config,alias='test'){
+  const f=registry(root,config).get(alias);
+  if(!f)throw Error('Unregistered file. Check files before requesting a job.');
+  return f;
 }
-export function listFiles(root,config,drafts=false) {
-  return [...registry(root,config)].map(([alias,entry])=>({alias,default:alias==='test',writable:drafts && entry.write}));
+export function operations(f,writable){
+  if(f.editorType!=='design')return ['peek'];
+  return ['peek','review','handoff',...(writable?['draft','wire','revise','edit','flow','component','tokens','proto','place']:[])];
 }
-export function changeFile(root,config,action,alias,raw,write=false) {
+export function listFiles(root,config,drafts=false){
+  return [...registry(root,config)].map(([alias,f])=>{
+    const writable=drafts&&f.write&&f.editorType==='design';
+    return {alias,default:alias==='test',writable,name:f.name??alias,editorType:f.editorType,
+      status:'registered',registeredAt:f.registeredAt??null,operations:operations(f,writable)};
+  });
+}
+export function saveRegistry(root,files){
+  const dest=indexPath(root);
+  const rows=[...files].filter(([a])=>a!=='test').map(([alias,f])=>({alias,...f}));
+  atomic(dest+'.bak',readPrivate(dest,[]));
+  atomic(dest,rows);
+}
+export function checkRoom(files,alias,key,store,limit,own){
   checkName(alias);
-  const files = registry(root,config);
-  if (action==='add') {
-    const fileUrl=canonicalUrl(raw);
-    if (files.size >=65 || files.has(alias) || [...files.values()].some(f=>f.fileUrl===fileUrl))
-      throw Error('Duplicate alias, file or full registry. Remove the old registration first.');
-    files.set(alias,{fileUrl,write:write===true});
-  } else if (action==='remove' && files.has(alias)) files.delete(alias);
-  else throw Error('Unknown entry or action.');
-  files.delete('test');
-  const dest = join(root,'local.files.json'), tmp=dest+'.'+randomUUID();
-  try {
-    writeFileSync(tmp,JSON.stringify([...files].map(([alias,f])=>({alias,...f})),null,2)+'\n',{flag:'wx',mode:0o600});
-    renameSync(tmp,dest);
-  } finally { if(existsSync(tmp)) unlinkSync(tmp); }
+  const pending=store.all().filter(r=>r.requestId!==own&&['sent','created'].includes(r.phase)&&!files.has(r.alias));
+  if(store.all().some(r=>r.alias===alias&&r.requestId!==own&&['sent','created'].includes(r.phase))||
+    files.has(alias)||pending.some(r=>r.alias===alias||key&&r.fileKey===key)||
+    key&&[...files.values()].some(f=>fileInfo(f.fileUrl).fileKey===key)||files.size-Number(files.has('test'))+pending.length>=limit)
+    throw Error('Duplicate alias, file or full registry. Check prior requests.');
 }
-if (fileURLToPath(import.meta.url)===process.argv[1]) {
-  try {
-    const root=dirname(fileURLToPath(import.meta.url));
-    const config=JSON.parse(readFileSync(join(root,'local.config.json'),'utf8'));
-    const [command='list',alias,...options]=process.argv.slice(2);
-    if(command==='add' && alias && (options.length===0 || (options.length===1 && options[0]==='--write'))) {
+export function changeFile(root,config,action,alias,raw,write=false){
+  return locked(root,store=>{
+    if(action==='confirm'){
+      // Offline operator decision only, after verifying ownership and the exact
+      // outcome in Figma. This cannot clear a fence or send another create.
+      const r=store.get(alias),f=fileInfo(raw);
+      if(!r||r.phase!=='sent'||f.editorType!==r.editorType)throw Error('No matching uncertain request.');
+      checkRoom(registry(root,config),r.alias,f.fileKey,store,policy(root).limit,r.requestId);
+      return store.put({...r,...f,phase:'created',operatorVerified:true});
+    }
+    if(action==='restore'){
+      const path=indexPath(root)+'.bak';
+      if(!readPrivate(path))throw Error('Missing registry backup.');
+      registry(root,config,path);
+      return atomic(indexPath(root),readPrivate(path));
+    }
+    checkName(alias);
+    const files=registry(root,config),f=files.get(alias);
+    if(action==='add'){
+      const fileUrl=canonicalUrl(raw);
+      checkRoom(files,alias,fileInfo(fileUrl).fileKey,store,policy(root).limit);
+      files.set(alias,{fileUrl,write:write===true,registeredAt:new Date().toISOString()});
+    }else if(action==='remove'&&f)files.delete(alias);
+    else if(action==='rename'&&f){
+      checkName(raw);
+      if(files.has(raw)||store.all().some(r=>r.alias===raw&&['created','sent'].includes(r.phase)))throw Error('Duplicate alias.');
+      files.delete(alias);files.set(raw,f);
+    }else if(f&&['read','write'].includes(action)&&f.editorType==='design')f.write=action==='write';
+    else throw Error('Unknown entry or action.');
+    saveRegistry(root,files);
+  });
+}
+if(fileURLToPath(import.meta.url)===process.argv[1]){
+  try{
+    const root=dirname(fileURLToPath(import.meta.url)),config=readPrivate(join(root,'local.config.json'));
+    const [cmd='list',alias,...opts]=process.argv.slice(2);
+    if(cmd==='add'&&alias&&(!opts.length||opts.length===1&&opts[0]==='--write')){
       const rl=createInterface({input:process.stdin,output:process.stdout});
       let raw;
       try{raw=(await rl.question('Figma DESIGN file URL: ')).trim();}finally{rl.close();}
-      changeFile(root,config,'add',alias,raw,options.includes('--write'));
-    } else if(command==='remove' && alias && !options.length) changeFile(root,config,'remove',alias);
-    else if(command!=='list'||alias) throw Error('node files.mjs list | add ALIAS [--write] | remove ALIAS');
-    console.table([...registry(root,config)].map(([alias,f])=>({alias,writeWhenDraftsEnabled:f.write,fileUrl:f.fileUrl})));
-  }catch(e){console.error(e instanceof SyntaxError?'Invalid local configuration.':e.message);process.exitCode=1;}
+      changeFile(root,config,'add',alias,raw,opts.includes('--write'));
+    }else if(['read','write','remove'].includes(cmd)&&alias&&!opts.length||cmd==='rename'&&opts.length===1||cmd==='restore'&&!alias)
+      changeFile(root,config,cmd,alias,opts[0]);
+    else if(cmd==='confirm'&&alias&&!opts.length){
+      const rl=createInterface({input:process.stdin,output:process.stdout});
+      try{changeFile(root,config,cmd,alias,(await rl.question('Verified original file URL: ')).trim());}finally{rl.close();}
+    }else if(cmd==='check'&&alias){
+      const {remote}=await import('./remote.mjs');
+      const f=resolveFile(root,config,alias);
+      console.log(await remote().inspect(fileInfo(f.fileUrl),f.write));
+    }else if(cmd==='plans')console.table(await (await import('./remote.mjs')).remote().plans());
+    else if(cmd==='requests')console.table(locked(root,s=>s.all().map(({alias,requestId,phase,fileKey})=>({alias,requestId,phase,fileKey}))));
+    else if(cmd!=='list'||alias)throw Error('Use list, plans, requests, confirm, check, add, remove, rename, read, write or restore.');
+    console.table(listFiles(root,config,true));
+  }catch(e){console.error(e.code?'Local file operation failed.':e.message);process.exitCode=1;}
 }

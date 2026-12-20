@@ -30,8 +30,8 @@ function review(lang){
   assert.equal(dg.length,sources[lang].releases.length);
   assert.equal(all.filter(d=>d.defaultDiagram).length,1);
   assert.ok(dg[0].defaultDiagram&&dg[0].name.endsWith(version));
-  assert.equal(of('UMLSequenceDiagram').length,4);
-  assert.equal(of('DFDDiagram').length,2);
+  assert.equal(of('UMLSequenceDiagram').length,5);
+  assert.equal(of('DFDDiagram').length,3);
   assert.equal(of('UMLInterface').length,4);
   assert.equal(of('UMLInterfaceRealization').length,4);
   const operations=of('UMLOperation');

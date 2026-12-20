@@ -15,7 +15,7 @@ export function queueLimits({ maxConcurrent = 2, maxQueued = 16 } = {}) {
   return { maxConcurrent, maxQueued };
 }
 
-export function createQueue({ execute, log, onForget, ...options }) {
+export function createQueue({ execute, log, onForget, onFinish, ...options }) {
   const { maxConcurrent, maxQueued } = queueLimits(options);
   // A single uncertain write can cancel every waiting edit. Retain the
   // triggering result as well as the statuses for the entire batch.
@@ -43,6 +43,7 @@ export function createQueue({ execute, log, onForget, ...options }) {
       job.result = result;
       job.finishedAt = new Date().toISOString();
       history.set(job.jobId, job);
+      onFinish?.(job);
       gc();
     }
     // Diagnostics should never cause a job to run twice or hold a file lock.
@@ -78,7 +79,7 @@ export function createQueue({ execute, log, onForget, ...options }) {
       result = { ...result, outcomeUnknown: true };
     }
     const status = result.ok ? 'reported_completed'
-      : !item.write && result.partial === true ? 'partial'
+      : (!item.write || item.job.operation==='create_file') && result.partial === true ? 'partial'
       : result.outcomeUnknown ? 'outcome_unknown' : 'failed';
     transition(item, status, result);
     if (item.write && status === 'outcome_unknown') {
@@ -108,7 +109,7 @@ export function createQueue({ execute, log, onForget, ...options }) {
     // submitter receives the random job ID needed for image access. A separate
     // public reference correlates queue rows and logs without granting access.
     if (name === 'review' || name === 'handoff') job.queueRef = 'q_' + randomBytes(12).toString('hex');
-    if (name !== 'who') job.file = args.file || 'test';
+    if (name !== 'who') job.file = args.alias || args.file || 'test';
     const item = { job, key, write, args, digest };
     if (waiting.length >= maxQueued && !eligible(item, waiting.length))
       throw Error('Queue full. Request was not accepted. Wait for pending work to finish.');

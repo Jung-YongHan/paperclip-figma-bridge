@@ -1,4 +1,4 @@
-import { ALIAS } from './files.mjs';
+import { ALIAS,fileInfo } from './files.mjs';
 import { validateAssetName } from './assets.mjs';
 
 const obj=(properties={},required=[])=>({type:'object',properties,required,additionalProperties:false});
@@ -19,7 +19,7 @@ const tools=[];
 function define(name,description,schema=obj(),write=false,destructive=false) {
   tools.push({name,description:description+(Object.hasOwn(expected,name)?' Asynchronous. Use stat with jobId.':''),
     inputSchema:schema,annotations:{readOnlyHint:!write,destructiveHint:destructive,
-      ...(write?{idempotentHint:false}:{}),openWorldHint:Object.hasOwn(expected,name)}});
+      ...(write?{idempotentHint:false}:{}),openWorldHint:Object.hasOwn(expected,name)||['create_file','register_file'].includes(name)}});
 }
 // Each subarray is a requirement. One reported tool in every subarray must match.
 export const expected={
@@ -31,7 +31,7 @@ export const expected={
   place:[['upload_assets'],['get_screenshot']]
 };
 define('ping','Check bridge health and draft mode locally. No AI or Figma call.');
-define('files','List registered Design file aliases and current write access. If omitted, file defaults to test.');
+define('files','List bridge registrations, effective permissions and supported operations. Not a Figma workspace search. If omitted, file defaults to test.');
 define('assets','List private registered image aliases, mime types, sizes and digests. No paths or file contents.');
 define('who','Read Figma identity, plan and seat without identifiers.');
 define('peek','Inspect file metadata or a node such as 12:34. For large nodes, include known section IDs.',obj({file,nodeId,sections}));
@@ -64,6 +64,15 @@ define('proto','Append a prototype link per source and trigger to a same-page fr
 define('place','Upload one registered image into a new frame, or set an unlocked empty rectangle fill with nodeId and replaceFill=true. Never resubmit after uncertain placement. Check uploadPhase and visualCheck.',
   obj({file,asset:str(48,ALIAS),nodeId,replaceFill:{type:'boolean'}},['asset']),true,true);
 
+define('create_file','Create one approved blank file and register it. Asynchronous. Poll stat. Reuse requestId. Never retry an unknown outcome.',
+  obj({alias:file,name:str(100,'^[^\\r\\n]+$'),editorType:opt('design','figjam','slides'),
+    requestId:str(96,'^[a-zA-Z0-9_-]+$'),target:file},['alias','name','requestId']),true);
+define('register_file','Register an approved Figma URL read-only. Asynchronous. Poll stat.',
+  obj({alias:file,url:str(2048,'^https://(www[.])?figma[.]com/(design|board|slides|file)/')},['alias','url']),true);
+// Some runners prefix app tools and drop the schema above 64 characters.
+// Both spellings share the immutable contract and the same admission path.
+const registration=tools.find(t=>t.name==='register_file');
+tools.push({...registration,name:'reg_file',description:'Short alias for register_file. '+registration.description});
 export const toolList=drafts=>tools.filter(t=>drafts||t.annotations.readOnlyHint);
 export const isWrite=name=>tools.some(t=>t.name===name && !t.annotations.readOnlyHint);
 const bad=()=>{ throw Error('Invalid arguments. Check names, sizes, IDs and values. URLs, paths and executable instructions are not accepted.'); };
@@ -89,6 +98,7 @@ function check(s,v,path) {
       if(length<s.minLength||length>s.maxLength)
         throw Error(path+' has '+length+' characters. Minimum '+s.minLength+', maximum '+s.maxLength+'.');
     }
+    if(path==='register_file.url'||path==='reg_file.url'){fileInfo(v);return;}
     if(!v.trim()||(s.enum&&!s.enum.includes(v))||
        (s.pattern&&!new RegExp(s.pattern).test(v))||
        /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]|(?:https?|file|ssh|data|javascript|ftp):(?:\/\/)?|figma\.com\/|(?:^|\s)(?:~\/|\/(?:Users|etc|private|home|var|tmp)\/|\.\.\/)|\b(?:figd_|ya29\.|sk-proj-)\S+/i.test(v)) bad();

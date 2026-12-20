@@ -4,7 +4,7 @@ import { toolList, validate } from './actions.mjs';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 
-export const VERSION = '0.4.7';
+export const VERSION = '0.5.0';
 const usage = 'node verify.mjs [--read [NODE_ID] | --parallel-read NODE_A NODE_B | --inspect FILE NODE_ID [SECTION_ID ...] | --inspect-brief FILE NODE_ID [SECTION_ID ...] | --review-brief FILE NODE_ID [SECTION_ID ...] | --test-write]';
 const nodePattern = /^\d{1,18}:\d{1,18}$/;
 export class Stop extends Error {}
@@ -173,10 +173,10 @@ export async function verify(rpc,mode='',{log=console.log,sleep=wait,readNode,se
   check(init.serverInfo?.name==='paperclip-figma-bridge'&&info.version===VERSION&&init.serverInfo.version===info.version,'Expected bridge version '+VERSION+'.');
   const list=(await rpc('tools/list')).tools.map(t=>t.name);
   const expected=toolList(info.draftMode);
-  check(list.length===(info.draftMode ? 18 : 9)&&list.length===expected.length&&expected.every(t=>list.includes(t.name)),'Unexpected tools');
+  check(list.length===(info.draftMode ? 21 : 9)&&list.length===expected.length&&expected.every(t=>list.includes(t.name)),'Unexpected tools');
   const {files}=await call('files');
   const test=files.find(f=>f.alias==='test'&&f.default);
-  check(test&&test.writable===info.draftMode,'Check the test file settings.');
+  check(test?test.writable===info.draftMode:!mode||!!target,'Check the test file settings.');
   const assets=await call('assets');
   check(Array.isArray(assets.assets),'Invalid asset list');
   if (!brief) log('Bridge '+info.version+' · tools '+list.length+' · draftMode '+info.draftMode+' · maxConcurrent '+info.maxConcurrent+' · maxQueued '+info.maxQueued+' · files '+files.length+' · assets '+assets.assets.length);

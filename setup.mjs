@@ -19,7 +19,8 @@ function printToken() {
 
 async function setup() {
   if (process.argv.length === 3 && process.argv[2] === 'token') return printToken();
-  if (process.argv.length !== 2) throw Error('Usage: node setup.mjs [token]');
+  const empty=process.argv.length===3&&process.argv[2]==='--empty';
+  if (process.argv.length !== 2&&!empty) throw Error('Usage: node setup.mjs [token | --empty]');
   if (existsSync(configFile)) {
     console.log('Keeping the existing local configuration.');
     return;
@@ -41,7 +42,7 @@ async function setup() {
 
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
-    const fileUrl = canonicalUrl((await rl.question('Dedicated test Figma Design file URL: ')).trim());
+    const fileUrl = empty?null:canonicalUrl((await rl.question('Dedicated test Figma Design file URL: ')).trim());
     const config = {
       version: 1, port: Number(port), token: randomBytes(32).toString('hex'),
       fileUrl, agyPath, model, ...queueLimits()

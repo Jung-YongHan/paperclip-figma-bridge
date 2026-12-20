@@ -2,13 +2,13 @@
 
 [English](ARCHITECTURE.md) · [StarUML 편집용 프로젝트](docs/architecture.ko.mdj) · [오프라인 버전 비교](docs/bridge-architecture.html) · [배포 점검표](AGENTS.md)
 
-## 현재 전체 구조 · 0.4.7
+## 현재 전체 구조 · 0.5.0
 
 맨 위 행을 왼쪽부터 읽고 응답이 Paperclip으로 돌아오는 화살표를 따라가세요. 아래에는 이미지 검수와 배치, 별도로 실행하는 QA 판정 과정을 표시했습니다. 초록색은 추가, 파란색은 수정, 주황색은 제약을 뜻합니다.
 
 [![Paperclip, 로컬 브리지, Antigravity, Figma의 전체 입출력](docs/architecture.ko.svg)](docs/architecture.ko.svg)
 
-**0.4.7의 변경점** 이미지 교체 전에 브리지가 `use_figma`의 `fileKey`, `code`, `description`을 지정합니다. 운영자는 기존 Figma 도구 3개의 스키마를 미리 불러올 수 있습니다. 파일 읽기를 허용하지 않고도 어느 단계에서 검사가 중단됐는지 `toolCheck`로 구분합니다. HTTP 성공 응답의 배치 영수증을 판독하지 못하면 응답 본문을 남기지 않고 `receiptCheck`로 검사 실패 지점을 표시합니다. HTTP 200에서 배치 노드 필드를 인식할 수 없으면 별도 읽기로 대조합니다. 단일 계층 성공 응답에 생소한 노드 ID가 하나 있으면 독립 조회한 ID와 같아야 합니다.
+**0.5.0의 변경점** 디자이너 도구 두 개가 기존 대기열을 사용합니다. 고정된 MCP 호출 경로가 CLI OAuth 인증을 재사용해 플랜을 대조하고 등록 전에 생성 결과를 기록합니다. 일반 작업에서는 파일 생성을 계속 금지합니다.
 
 HTML 파일을 내려받아 열면 언어를 바꾸고 변경 전후의 전체 구조를 같은 배율로 비교할 수 있습니다. 아래의 각 버전에서도 해당 시점의 전체 구성도를 펼쳐 볼 수 있습니다.
 
@@ -17,7 +17,7 @@ HTML 파일을 내려받아 열면 언어를 바꾸고 변경 전후의 전체 �
 [한국어 모델](docs/architecture.ko.mdj) 또는 [영어 모델](docs/architecture.en.mdj)의 **Download raw file**을 누르고 StarUML에서 **File → Open**으로 여세요. 도형, 관계와 메시지를 각각 편집할 수 있습니다.
 
 1. **전체 구조**에서 브리지의 경계와 컴포넌트 간 의존 관계를 봅니다. 화살표는 사용하는 컴포넌트를 가리킵니다.
-2. **MCP 도구 입출력**에는 도구 18개를 인터페이스 4개로 나눴습니다. 각 연산을 선택하면 문서에서 인수와 반환값을 확인할 수 있습니다.
+2. **MCP 도구 입출력**에는 등록 별칭을 포함한 도구 21개를 인터페이스 4개로 나눴습니다. 각 연산을 선택하면 문서에서 인수와 반환값을 확인할 수 있습니다.
 3. **실행 순서**에서 작업 조회, PNG 열람, 이미지 배치, 오프라인 판정 과정을 시간 순서대로 봅니다.
 4. **데이터 흐름**에서 이미지 검수와 배치 때 전달하는 요청과 결과를 확인합니다. 두 그림을 보려면 StarUML의 데이터 흐름도 기능이 필요합니다.
 5. **이전 버전**에는 당시의 전체 컴포넌트 구성이 있습니다. 각 버전의 모델을 선택하면 문제, 변경, 검증, 한계를 읽을 수 있습니다.
@@ -56,6 +56,14 @@ flowchart TD
     Q -->|"실행 가능"| R["작업 유형 선택"]
     R -->|"노드 조회"| N["CLI로 검수"]
     R -->|"기타 호출"| W["CLI 조회 또는 편집"]
+    R -->|"create_file 또는 register_file"| M["별칭과 용량 잠금"]
+    M -->|"생성 전용"| H["whoami와 허용 플랜·프로젝트 대조"]
+    H -->|"POST 전 requestId 기록"| C["create_new_file 1회"]
+    C -->|"키 불명"| X["outcome_unknown 재생성 차단"]
+    C -->|"file_key 저장"| D1["영속 생성 기록"]
+    M -->|"승인 URL 또는 저장된 결과"| D1
+    D1 -->|"편집기와 메타데이터 확인"| E["등록 정보 원자적 저장 및 백업"]
+    E -->|"files와 stat"| J
     R -->|"place"| K["교체 시 필수 인수와 빈 사각형 확인"]
     K -->|"승인된 도구 · 선택적 eager"| U["CLI로 업로드 주소 발급"]
     K -->|"도구 검사 실패"| Y
@@ -127,9 +135,9 @@ flowchart TD
 
 </details>
 
-## 도구 18개의 입력과 출력
+## 도구 21개의 입력과 출력
 
-기본으로 제공하는 도구는 9개입니다. 실행할 때 `--drafts`를 지정하면 쓰기 도구 9개가 추가됩니다. 쓰려면 대상 파일도 `writable: true`여야 합니다. 작업 대상을 명확히 하려면 `file`에 등록된 별칭을 넣으세요. 기본값은 `test`입니다. 노드 ID는 해당 파일에서 확인한 `12:34` 형식의 값을 사용합니다. 스키마에 없는 인수는 거절됩니다.
+기본 도구 9개에 초안 모드에서 Design 편집 9개와 파일 관리 2개, 짧은 등록 별칭 1개가 추가됩니다. Design 편집은 쓰기 권한이 필요합니다. 파일 별칭을 명시하세요.
 
 ### 로컬 호출 · 즉시 반환
 
@@ -138,7 +146,7 @@ flowchart TD
 | 도구 | 필수 인수 | 선택 인수 | 반환 내용 |
 | --- | --- | --- | --- |
 | `ping` | — | — | `service`, `version`, `draftMode`, `running`, `activeJobs`, `queuedJobs`, `maxConcurrent`, `maxQueued`, `message`. 브리지 연결만 확인합니다. |
-| `files` | — | — | `files[]`에 파일별 `alias`, `default`, `writable`을 담습니다. |
+| `files` | — | — | 브리지 범위, 별칭, 이름, 편집기, 기본 여부, 쓰기 권한, 등록 상태·시각, 지원 작업. |
 | `assets` | — | — | `assets[]`에 `name`, `mime`, `bytes`(크기), `sha256`을 담습니다. 경로와 파일 내용은 공개하지 않습니다. |
 | `jobs` | — | `offset` 0 이상, `limit` 1~100 | `activeJobs`, `queuedJobs`, `total`, `offset`, `limit`, `items[]`, `nextOffset`. 기본값은 0과 50이며 `nextOffset`이 `null`이면 마지막입니다. |
 | `stat` | `jobId` | `includeImages` 또는 `imageMode` | 작업 상태와 종료 시점의 `result`. 이미지 요청은 아래 절차를 따릅니다. |
@@ -173,7 +181,7 @@ flowchart TD
 - `title`과 `collection`은 한 줄 80자, `brief`는 2,400자 이내입니다. 화면 크기는 정수로 `width` 240~2,560, `height` 240~3,000입니다. `before`는 현재 문구와 일치하고 `after`와 달라야 하며 각각 1,000자 이내입니다.
 - `steps`에는 고유한 `id`와 `label`을 담은 객체를 1~24개 넣습니다. 선택 인수 `kind`는 `start`, `step`, `decision`, `exception`, `end` 중 하나입니다. `edges`는 최대 48개로, `from`과 `to`에 서로 다른 단계 ID를 지정합니다. `label`과 `kind`(`forward`, `exception`, `return`)는 선택입니다.
 - `variants`에는 `nodeId`와 `value` 쌍을 1~12개 넣습니다. ID와 값은 각각 중복될 수 없습니다. `property` 기본값은 `State`입니다.
-- `colors`(최대 48개)와 `spacing`(최대 40개)의 각 항목에는 `name`과 `value`가 필요합니다. 값은 각각 `#RRGGBB`, 0~4,096입니다. `textStyles`는 최대 20개이며 각 항목에 `name`, `family`, `style`, `size`(1~512), `lineHeight`(1~1,024)가 필요합니다.
+- `colors`(최대 48개)와 `spacing`(최대 40개)의 각 항목에는 `name`과 `value`가 필요합니다. 값은 각각 `#RRGGBB`, 0~4,096입니다. `textStyles`는 최대 21개이며 각 항목에 `name`, `family`, `style`, `size`(1~512), `lineHeight`(1~1,024)가 필요합니다.
 - `links`는 1~24개입니다. 각 항목에 서로 다른 노드 ID인 `from`과 `to`, `trigger`(`click` 또는 `hover`), `transition`(`instant`, `dissolve`, `smart`)을 지정합니다. 출발 노드와 트리거의 조합은 한 번만 쓰며 기존 트리거는 보존합니다.
 - `asset`에는 8 MiB 이하로 등록한 정적 PNG, JPEG 또는 WebP의 별칭을 넣습니다. 새 프레임을 만들 때는 대상 지정 인수 두 개를 생략합니다. 잠기지 않은 빈 사각형을 채우려면 해당 `nodeId`와 `replaceFill: true`를 함께 넣습니다.
 
@@ -203,7 +211,53 @@ flowchart TD
 - `imageMode: "file"`은 `jobId`, `status`, `imageStatus`를 담은 별도 응답을 반환합니다. `ready`가 되면 같은 신뢰 호스트에서 대상과 일치하는 `imageFiles[].path`만 `read_file`로 엽니다. 캐시는 최장 5분간 보관되며 `imageExpiresAt`보다 일찍 만료될 수 있습니다. 열람 성공 여부와 관계없이 즉시 `imageMode: "release"`를 호출하고 `released` 또는 `cleanup_failed`를 확인합니다. 그 밖의 상태는 `pending`과 `unavailable`입니다. 경로, 작업 ID, 이미지 데이터는 공개하지 않습니다.
 - `place`의 `result.uploadPhase`는 `before_post`(이미지 POST 전), `post_unconfirmed`(반영 가능성이 있어 재전송 없이 확인), `placed`(`nodeId`가 포함된 배치 응답)로 구분됩니다. 실패 시 `reason`과 `httpStatus`가 포함될 수 있습니다. 배치가 확인돼도 `visualCheck: "unverified"`일 수 있습니다. `reported_full`은 같은 노드에서 메타데이터와 전체 스크린샷 검수가 모두 성공한 경우에만 표시됩니다. 선택적 `placementProof=post_and_readback`은 HTTP 200의 단일 이미지 해시와 등록 원본의 SHA-1 또는 SHA-256, 변경 없는 SHA-256 등록 정보, Figma의 실제 이미지 채움이 모두 일치할 때만 반환합니다. macOS의 새 프레임은 기존 최상위 노드가 511개 이하여야 하며 같은 페이지에서 기존 순서를 유지한 채 노드가 하나만 추가돼야 합니다. 목록 확인 실패 시 전송을 중단합니다. 교체 시 사전에 확인한 사각형과 페이지가 일치해야 합니다. 매 조회에서 같은 세션의 실행 전 훅과 완료 이벤트가 한 건씩 일치해야 하며 임시 훅 파일은 조회 후 제거합니다. Windows에서는 직접 받은 영수증만 사용합니다. 노드가 누락돼도 재전송하지 않습니다. `readbackCheck`는 범위·응답 구조·해시·등록·조회·노드 대조 실패를 구분합니다.
 
+### 파일 작업 · 초안 모드
+
+| 도구 | 필수 | 선택 | 출력 |
+| --- | --- | --- | --- |
+| `create_file` | `alias` `name` `requestId` | `editorType` `target` | 작업 접수 후 별칭·링크·등록 결과, 부분 완료 또는 결과 불명 상태를 조회합니다. |
+| `reg_file` | `alias` `url` | — | register_file과 같은 등록 작업을 접수하는 짧은 별칭입니다. |
+| `register_file` | `alias` `url` | — | 작업 접수 후 검증된 읽기 전용 등록 결과를 조회합니다. |
+
+고정 호출 경로가 공식 스킬을 읽고 검증한 인수만 공식 MCP에 전송합니다. SQLite로 프로세스 간 등록 변경을 직렬화합니다. 응답 유실 시 발송 기록을 유지하고 키가 확인되면 등록만 복구합니다. 두 저장소를 함께 백업합니다. 과거 항목은 별칭을 이름으로 쓰며 시각은 null일 수 있습니다. 읽기 전용 플러그인 검사는 이후 편집 성공을 보장하지 않습니다. [정책과 복구](MANAGED-FILES.md).
+
 # 버전별 전체 구조와 변경 이력
+
+
+## 0.5.0 · 파일 관리 및 생성 기록 복구
+
+<details>
+<summary>전체 구조 · 0.5.0</summary>
+
+![전체 구조 · 0.5.0](docs/history/0.5.0.ko.svg)
+
+</details>
+
+```mermaid
+sequenceDiagram
+    participant P as Paperclip
+    participant B as Bridge
+    participant S as SQLite + JSON
+    participant F as Figma MCP
+    P->>B: create_file 또는 승인된 register_file
+    B->>F: 신규 파일의 whoami
+    F-->>B: 플랜 키와 좌석
+    B->>S: 별칭 및 requestId 예약
+    opt 승인된 신규 요청
+        B->>F: create_new_file 한 번
+        F-->>B: file_key와 URL 또는 응답 유실
+        B->>S: 키 기록 또는 미확정 생성 차단
+    end
+    B->>F: 확인된 키로 메타데이터 조회
+    F-->>B: 편집기와 접근 확인
+    B->>S: 백업 후 등록 정보 교체
+    B-->>P: stat과 files
+```
+
+- **문제** 매번 관리자가 파일을 준비해야 했고 응답 유실 시 중복 생성 위험이 있었습니다.
+- **변경** 플랜과 프로젝트를 고정하고 요청과 생성 결과를 기록한 뒤 확인한 키를 등록합니다. 대기열과 CLI OAuth를 재사용합니다.
+- **검증** 모의 환경에서 동시 생성, 중복 ID, 등록 실패와 응답 유실을 검증했습니다. 실제 Design 파일 두 개에서 플랜 확인, 자동 등록, 편집, PNG 열람과 재시작 후 보존을 확인했습니다. 한 파일을 재등록해 읽기 전용 차단과 즉시 조회도 검증했습니다. 이미지 배치 후 CLI 읽기 요청에 toolSummary를 명시해 재전송 없이 새 프레임과 원본 해시를 확인했습니다.
+- **한계** 공개판 생성은 기본 비활성입니다. 실환경 검증은 플랜의 Design 초안에 한정했습니다. 기존 파일은 승인 또는 이력이 필요하며 FigJam·Slides는 파일 단위 peek만 지원합니다.
 
 ## 0.4.7 · 이미지 교체 전 검증과 도구 오류 구분
 
