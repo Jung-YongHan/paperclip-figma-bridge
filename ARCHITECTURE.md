@@ -256,8 +256,8 @@ sequenceDiagram
 
 - **Problem** Designers needed an operator for every new file and a lost reply could cause duplicates.
 - **Change** Pin plan and project, reserve each request, persist receipts and register verified keys. Reuse the existing queue and CLI OAuth.
-- **Evidence** Local fixtures cover concurrent targets, duplicate IDs, registration faults, lost replies, restart and read-only enforcement.
-- **Limits** Public creation starts disabled. Verify plan, access and PNG viewing live. Existing files require approval or history. FigJam and Slides support file-level peek only.
+- **Evidence** Fixtures cover concurrent creation, duplicate IDs, registration faults and lost replies. Two live Design files passed plan checks, automatic registration, editing, PNG inspection and restart checks. Re-registering one file confirmed read-only enforcement and immediate access.
+- **Limits** Public creation starts disabled. Live checks used plan drafts in Design only. Existing files require approval or history. FigJam and Slides support file-level peek only.
 
 ## 0.4.7 · Check the replacement request and distinguish rejected tool events
 
